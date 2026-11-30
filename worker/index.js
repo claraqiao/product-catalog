@@ -409,6 +409,45 @@ export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAG
     if(recorded)return recorded.product_id===pid?json({ok:true,uploaded:1,duplicateRequest:true}):fail('上傳識別碼已被其他產品使用',409);
     let message=String(e?.message||'照片上傳失敗');const status=/容量已達|單張檔案上限|大小限制|無法壓縮/.test(message)?413:(/照片數量已達上限/.test(message)?409:500);if(status===500)message='照片暫時無法儲存，請稍後重試';return fail(message,status)}
   }
+  if(productMatch&&method==='DELETE'){
+   if(!await requireAdmin(request,env))return fail('Unauthorized',401);
+   if(!env.IMAGES_IS_TRIAL)return fail('目前只支援從 D1 照片儲存刪除整筆商品',409);
+   const id=Number(productMatch[1]);
+   const eligibleProduct = `SELECT p.id,p.sku FROM products p
+    WHERE p.id=? AND p.status='archived'
+    AND NOT EXISTS (
+     SELECT 1 FROM published_catalog c, json_each(c.payload_json,'$.products') item
+     WHERE c.id=1 AND json_extract(item.value,'$.sku')=p.sku
+    )
+    AND NOT EXISTS (
+     SELECT 1 FROM publish_revisions r, json_each(r.payload_json,'$.products') item
+     WHERE r.status='pending' AND json_extract(item.value,'$.sku')=p.sku
+    )`;
+   // Keep file cleanup, audit logging, and removal of the product in one D1 transaction.
+   const [, , deleted]=await env.DB.batch([
+    env.DB.prepare(`DELETE FROM trial_image_objects WHERE object_key IN (
+     SELECT original_key FROM product_images WHERE product_id=?
+     UNION SELECT display_key FROM product_images WHERE product_id=?
+     UNION SELECT thumb_key FROM product_images WHERE product_id=?
+    )
+    AND EXISTS (${eligibleProduct})
+    AND NOT EXISTS (
+     SELECT 1 FROM product_images i WHERE i.product_id<>?
+      AND object_key IN (i.original_key,i.display_key,i.thumb_key)
+    )
+    AND NOT EXISTS (
+     SELECT 1 FROM product_images i JOIN published_media m
+      ON m.image_key IN (i.original_key,i.display_key,i.thumb_key)
+     WHERE object_key IN (i.original_key,i.display_key,i.thumb_key)
+    )`).bind(id,id,id,id,id),
+    env.DB.prepare(`INSERT INTO audit_log(action,entity_type,entity_id,details)
+     SELECT 'delete','product',CAST(id AS TEXT),'刪除已下架產品 '||sku
+     FROM (${eligibleProduct})`).bind(id),
+    env.DB.prepare(`DELETE FROM products WHERE id IN (SELECT id FROM (${eligibleProduct}))`).bind(id)
+   ]);
+   if(deleted.meta.changes!==1)return fail('找不到可刪除的已下架商品。若舊預覽仍包含此商品，請重新預覽並確認發布後再試。',409);
+   return json({ok:true});
+  }
   const imageListMatch=path.match(/^\/api\/admin\/products\/(\d+)\/images$/);
   if(imageListMatch&&method==='GET'){
    if(!await requireAdmin(request,env))return fail('Unauthorized',401);
