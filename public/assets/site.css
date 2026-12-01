@@ -89,3 +89,7 @@
 }
 #viewer-panel .view-meta{gap:8px;align-items:center;flex-wrap:wrap}
 #image-error{max-width:75%;text-align:center}
+
+#viewer-info:focus-visible,.viewer .nav:focus-visible,.viewer .close:focus-visible{
+ outline:3px solid #fff;outline-offset:3px
+}
