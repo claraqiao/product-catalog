@@ -159,8 +159,8 @@ async function publishProduct(env,id,archive){
  const statements=[
   db.prepare(`INSERT INTO published_catalog(id,revision,payload_json,created_at)
    SELECT 1,?,?,CURRENT_TIMESTAMP
-   WHERE (SELECT revision FROM published_catalog WHERE id=1) IS ?
-   ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,payload_json=excluded.payload_json,created_at=CURRENT_TIMESTAMP`).bind(revision,payload,previous?.revision??null),
+   WHERE (SELECT revision FROM published_catalog WHERE id=1) IS ? AND EXISTS (SELECT 1 FROM products WHERE id=?)
+   ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,payload_json=excluded.payload_json,created_at=CURRENT_TIMESTAMP`).bind(revision,payload,previous?.revision??null,id),
   db.prepare(`UPDATE products SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND ${published}`).bind(archive?'archived':'active',id,revision),
   db.prepare(`DELETE FROM published_media WHERE ${published}`).bind(revision),
   ...['display_key','thumb_key'].map(field=>db.prepare(`INSERT OR IGNORE INTO published_media(image_key)
@@ -298,6 +298,36 @@ export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAG
   }
   if(path==='/api/admin/bootstrap'&&method==='GET'){const s=await getSession(request,env);if(!s)return fail('Unauthorized',401);return json(await bootstrap(env));}
   const productMatch=path.match(/^\/api\/admin\/products\/(\d+)$/);
+  if(productMatch&&method==='DELETE'){
+   if(!await requireAdmin(request,env))return fail('Unauthorized',401);
+   if(!env.IMAGES_IS_TRIAL)return fail('目前只支援永久刪除 D1 商品',409);
+   const id=Number(productMatch[1]),confirmSku=(await body(request))?.confirmSku;
+   if(!Number.isSafeInteger(id)||typeof confirmSku!=='string'||!confirmSku)return fail('請確認要刪除的商品編號',422);
+   const eligible=`SELECT p.id FROM products p WHERE p.id=?1 AND p.sku=?2 AND p.status='archived'
+    AND NOT EXISTS (SELECT 1 FROM published_catalog c, json_each(c.payload_json,'$.products') item
+      WHERE json_extract(item.value,'$.sku')=p.sku)
+    AND NOT EXISTS (SELECT 1 FROM publish_revisions r, json_each(r.payload_json,'$.products') item
+      WHERE r.status='pending' AND json_extract(item.value,'$.sku')=p.sku)
+    AND NOT EXISTS (SELECT 1 FROM product_images i JOIN published_media m
+      ON m.image_key IN (i.original_key,i.display_key,i.thumb_key) WHERE i.product_id=p.id)`;
+   const db=env.DB;
+   const results=await db.batch([
+    db.prepare(`DELETE FROM trial_image_objects AS photo
+      WHERE object_key IN (
+       SELECT original_key FROM product_images WHERE product_id=?1
+       UNION SELECT display_key FROM product_images WHERE product_id=?1
+       UNION SELECT thumb_key FROM product_images WHERE product_id=?1)
+      AND EXISTS (${eligible})
+      AND NOT EXISTS (SELECT 1 FROM product_images other WHERE other.product_id<>?1
+       AND photo.object_key IN (other.original_key,other.display_key,other.thumb_key))`).bind(id,confirmSku),
+    db.prepare(`DELETE FROM app_settings WHERE key IN (SELECT 'product_price:'||id FROM (${eligible}))`).bind(id,confirmSku),
+    db.prepare(`INSERT INTO audit_log(action,entity_type,entity_id,details)
+      SELECT 'delete','product',CAST(id AS TEXT),'永久刪除已下架商品' FROM (${eligible})`).bind(id,confirmSku),
+    db.prepare(`DELETE FROM products WHERE id IN (${eligible})`).bind(id,confirmSku),
+   ]);
+   if(!results[3].meta.changes)return fail('商品已不存在、尚未下架，或仍在待發布版本中。請重新整理並確認發布狀態。',409);
+   return json({ok:true});
+  }
   const creating=path==='/api/admin/products'&&method==='POST';
   if(creating||(productMatch&&method==='PUT')){
    if(!await requireAdmin(request,env))return fail('Unauthorized',401);
