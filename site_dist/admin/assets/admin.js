@@ -131,10 +131,40 @@
  function bindActions(){content.querySelectorAll('[data-action="add"]').forEach(b=>b.addEventListener('click',()=>productModal()));content.querySelectorAll('[data-action="addcat"]').forEach(b=>b.addEventListener('click',()=>categoryModal()));content.querySelectorAll('[data-goto]').forEach(b=>b.addEventListener('click',()=>{page=b.dataset.goto;document.querySelector(`[data-page="${page}"]`).click()}));bindEdit()}
  function bindEdit(){content.querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',()=>productModal(products.find(p=>String(p.id)===b.dataset.edit))))}
  function openModal(title,html,onSave){$('#modalTitle').textContent=title;$('#modalBody').innerHTML=html;$('#modal').hidden=false;$('#modalClose').onclick=()=>$('#modal').hidden=true;$('#modalBody').querySelector('[data-cancel]')?.addEventListener('click',()=>$('#modal').hidden=true);$('#modalBody').querySelector('[data-save]')?.addEventListener('click',onSave)}
- function productModal(p){openModal(p?'編輯產品':'新增產品',`<div class="form-grid"><label class="field">產品編號 SKU<input id="fSku" ${p?'readonly':''} value="${esc(p?.sku||'')}" required></label>${p?`<label class="field">產品名稱<input id="fName" value="${esc(p.name||'')}" required></label>`:''}<label class="field">規格<input id="fSeries" value="${esc(p?.series||'')}"></label><label class="field">分類<select id="fCategory">${(categories.length?categories:[{name:'未分類'}]).map(c=>`<option ${c.name===p?.category?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label><label class="field">狀態<select id="fStatus"><option value="draft" ${!p||p.status==='draft'?'selected':''}>草稿</option><option value="active" ${p?.status==='active'?'selected':''}>設定為上架（確認發布後公開）</option><option value="archived" ${p?.status==='archived'?'selected':''}>設定為下架（確認發布後生效）</option></select></label><label class="field wide">搜尋關鍵字<input id="fKeywords" value="${esc(p?.keywords||'')}"></label><label class="field wide">商品顏色<textarea id="fSpec" rows="4">${esc(p?.specification||'')}</textarea></label><label class="field wide">內部備註（不公開）<textarea id="fNote" rows="2">${esc(p?.internal_note||'')}</textarea></label></div><div class="modal-actions"><button class="soft-btn" data-cancel>取消</button><button class="primary" data-save>儲存草稿</button></div>`,async()=>{const sku=$('#fSku').value.trim();const body={sku,name:p?$('#fName').value.trim():sku,category:$('#fCategory').value,series:$('#fSeries').value,keywords:$('#fKeywords').value,specification:$('#fSpec').value,internal_note:$('#fNote').value,status:$('#fStatus').value};if(!body.sku||!body.name){notify(p?'產品名稱為必填':'產品編號為必填');return}try{const saved=await api(p?`/admin/products/${p.id}`:'/admin/products',{method:p?'PUT':'POST',body:JSON.stringify(body)});$('#modal').hidden=true;
+ const sizeOptions = ['XS', 'S', 'M', 'L', 'XL', '2L', '3L', '4L'];
+ function productModal(p){
+   const existingSize = p?.series || '';
+   const [existingStart, existingEnd = '', ...extra] = existingSize.split('–');
+   const standardSize = !extra.length && (sizeOptions.includes(existingStart)
+     ? (!existingEnd || sizeOptions.indexOf(existingEnd) > sizeOptions.indexOf(existingStart))
+       && existingSize === (existingEnd ? existingStart + '–' + existingEnd : existingStart)
+     : existingSize === '' || existingSize === 'F');
+   const start = standardSize ? existingStart : 'custom';
+   const end = standardSize ? existingEnd : '';
+   const options = selected => sizeOptions.map(size =>
+     `<option value="${size}" ${size === selected ? 'selected' : ''}>${size}</option>`
+   ).join('');
+   openModal(p?'編輯產品':'新增產品',`<div class="form-grid"><label class="field">產品編號 SKU<input id="fSku" ${p?'readonly':''} value="${esc(p?.sku||'')}" required></label>${p?`<label class="field">產品名稱<input id="fName" value="${esc(p.name||'')}" required></label>`:''}<label class="field">規格（最小碼）<select id="fSizeStart"><option value="">請選擇</option>${options(start)}<option value="F" ${start === 'F' ? 'selected' : ''}>F（均碼）</option><option value="custom" ${start === 'custom' ? 'selected' : ''}>自訂</option></select></label><label class="field">最大碼<select id="fSizeEnd"><option value="">單一尺寸</option>${options(end)}</select></label><label class="field wide" id="fCustomSizeField" hidden>自訂規格<input id="fCustomSize" value="${esc(standardSize ? '' : existingSize)}" placeholder="例如 M、XL"></label><label class="field">分類<select id="fCategory">${(categories.length?categories:[{name:'未分類'}]).map(c=>`<option ${c.name===p?.category?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label><label class="field">狀態<select id="fStatus"><option value="draft" ${!p||p.status==='draft'?'selected':''}>草稿</option><option value="active" ${p?.status==='active'?'selected':''}>設定為上架（確認發布後公開）</option><option value="archived" ${p?.status==='archived'?'selected':''}>設定為下架（確認發布後生效）</option></select></label><label class="field wide">搜尋關鍵字<input id="fKeywords" value="${esc(p?.keywords||'')}"></label><label class="field wide">商品顏色<textarea id="fSpec" rows="4">${esc(p?.specification||'')}</textarea></label><label class="field wide">內部備註（不公開）<textarea id="fNote" rows="2">${esc(p?.internal_note||'')}</textarea></label></div><div class="modal-actions"><button class="soft-btn" data-cancel>取消</button><button class="primary" data-save>儲存草稿</button></div>`,async()=>{const first = $('#fSizeStart').value;
+ const last = $('#fSizeEnd').value;
+ if (sizeOptions.includes(first) && last && sizeOptions.indexOf(last) < sizeOptions.indexOf(first)) {
+   return notify('最大碼不可小於最小碼');
+ }
+ const series = first === 'custom' ? $('#fCustomSize').value
+   : (sizeOptions.includes(first) && last && first !== last ? first + '–' + last : first);
+ const sku=$('#fSku').value.trim();const body={sku,name:p?$('#fName').value.trim():sku,category:$('#fCategory').value,series,keywords:$('#fKeywords').value,specification:$('#fSpec').value,internal_note:$('#fNote').value,status:$('#fStatus').value};if(!body.sku||!body.name){notify(p?'產品名稱為必填':'產品編號為必填');return}try{const saved=await api(p?`/admin/products/${p.id}`:'/admin/products',{method:p?'PUT':'POST',body:JSON.stringify(body)});$('#modal').hidden=true;
  await load();
  if(!p&&products.some(product=>product.id===saved.id)){selectedPhotoProduct=String(saved.id);document.querySelector('[data-page="photos"]').click();}
- notify('產品草稿已儲存')}catch(e){notify('尚未儲存：'+e.message)}})}
+ notify('產品草稿已儲存')}catch(e){notify('尚未儲存：'+e.message)}});
+   const startField = $('#fSizeStart');
+   const endField = $('#fSizeEnd');
+   const updateSizeFields = () => {
+     endField.disabled = !sizeOptions.includes(startField.value);
+     if (endField.disabled) endField.value = '';
+     $('#fCustomSizeField').hidden = startField.value !== 'custom';
+   };
+   startField.addEventListener('change', updateSizeFields);
+   updateSizeFields();
+ }
  function categoryModal(){openModal('新增分類','<label class="field">分類名稱<input id="catName" required></label><div class="modal-actions"><button class="soft-btn" data-cancel>取消</button><button class="primary" data-save>新增分類</button></div>',async()=>{const name=$('#catName').value.trim();if(!name)return notify('請輸入分類名稱');try{await api('/admin/categories',{method:'POST',body:JSON.stringify({name})});$('#modal').hidden=true;await load();notify('分類已新增')}catch(e){notify('尚未新增：'+e.message)}})}
  $('#modal').addEventListener('click',e=>{if(e.target===$('#modal'))$('#modal').hidden=true});
  // First ask the backend whether a valid session exists.
