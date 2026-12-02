@@ -1,0 +1,27 @@
+name: Catalog photo preflight
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 5
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Verify target and measure photo storage
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo 'Cloudflare token is not configured'; exit 1; }
+          test "$CLOUDFLARE_ACCOUNT_ID" = 'c4761a3460010d52b8ee8a4156a826da' || { echo 'Cloudflare account does not match the catalog'; exit 1; }
+          npx --yes wrangler@4 d1 execute product-catalog --remote --json --command "
+            SELECT substr(object_key,1,instr(substr(object_key,instr(object_key,'/')+1),'/')+instr(object_key,'/')-1) AS photo_kind,
+                   COUNT(*) AS files, SUM(size_bytes) AS bytes,
+                   SUM(CASE WHEN size_bytes != length(data) THEN 1 ELSE 0 END) AS inconsistent_files
+            FROM trial_image_objects GROUP BY photo_kind;
+          "
