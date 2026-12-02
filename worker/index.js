@@ -36,7 +36,7 @@ const photoContentType=key=>key.endsWith('.jpg')?'image/jpeg':'image/webp';
 async function validImage(file,kind){const b=new Uint8Array(await file.slice(0,12).arrayBuffer());if(kind==='image/jpeg')return b[0]===0xff&&b[1]===0xd8&&b[2]===0xff;if(kind==='image/png')return b[0]===0x89&&b[1]===0x50&&b[2]===0x4e&&b[3]===0x47;if(kind==='image/webp')return b[0]===0x52&&b[1]===0x49&&b[2]===0x46&&b[3]===0x46&&b[8]===0x57&&b[9]===0x45&&b[10]===0x42&&b[11]===0x50;return false}
 async function inspectImport(env,csv){if(typeof csv!=='string'||csv.length>5*1024*1024)throw Error('CSV 檔案不可超過 5 MiB');const rows=parseCSV(csv.replace(/^\uFEFF/,''));if(!rows.length)throw Error('CSV 沒有資料');const headers=rows.shift().map(x=>x.trim());if(new Set(headers).size!==headers.length)throw Error('CSV 欄位名稱不可重複');const required=['sku','name','category'];for(const h of required)if(!headers.includes(h))throw Error('缺少必要欄位：'+h);if(rows.length>2000)throw Error('單次最多匯入 2,000 筆');const existing=await env.DB.prepare('SELECT sku FROM products').all();if((existing.results||[]).length+rows.length>2000)throw Error('產品總數不可超過 2,000 筆，請先整理既有產品');const known=new Set((existing.results||[]).map(x=>x.sku)),seen=new Set(),cats=await env.DB.prepare('SELECT name FROM categories').all(),catNames=new Set((cats.results||[]).map(x=>x.name));const ix=Object.fromEntries(headers.map((h,i)=>[h,i])),issues=[],valid=[];rows.forEach((r,n)=>{const line=n+2,obj={};for(const h of headers)obj[h]=r[ix[h]]??'';const sku=(obj.sku||'').trim(),name=(obj.name||'').trim(),category=(obj.category||'未分類').trim();if(!sku||!name)issues.push(`第 ${line} 列：SKU 與產品名稱必填`);if(known.has(sku))issues.push(`第 ${line} 列：SKU ${sku} 已存在，不可覆寫`);if(seen.has(sku))issues.push(`第 ${line} 列：CSV 內 SKU ${sku} 重複`);if(!catNames.has(category))issues.push(`第 ${line} 列：分類「${category}」不存在`);seen.add(sku);valid.push({sku,name,category,series:obj.series||'',keywords:obj.keywords||'',specification:obj.specification||'',internal_note:obj.internal_note||''})});const badLines=new Set(issues.map(x=>Number(x.match(/第 (\d+) 列/)?.[1])).filter(Number.isFinite));return {rows:valid,issues,count:rows.length,valid:rows.length-badLines.size}}
 async function requireAdmin(request,env){if(!sameOrigin(request))return null;if(!['GET','HEAD','OPTIONS'].includes(request.method)&&!request.headers.get('Origin'))return null;return await getSession(request,env)}
-async function bootstrap(env){const [products,categories,pub,images]=await Promise.all([env.DB.prepare(`SELECT p.id,p.sku,p.name,p.series,p.specification,p.keywords,p.status,p.internal_note,c.name AS category,(SELECT COUNT(*) FROM product_images i WHERE i.product_id=p.id) AS photos FROM products p LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.updated_at DESC,p.sku LIMIT 2000`).all(),env.DB.prepare('SELECT id,name,parent_id,sort_order FROM categories ORDER BY sort_order,name').all(),env.DB.prepare('SELECT payload_json FROM published_catalog WHERE id=1').first(),env.DB.prepare('SELECT product_id,display_key,thumb_key FROM product_images ORDER BY sort_order').all()]);let published=[];try{published=JSON.parse(pub?.payload_json||'{"products":[]}').products||[]}catch{}const live=new Map(published.map(p=>[p.sku,p])),imageMap=new Map();for(const im of images.results||[]){if(!imageMap.has(im.product_id))imageMap.set(im.product_id,[]);imageMap.get(im.product_id).push([im.display_key,im.thumb_key])}const pendingSkus=[];for(const p of products.results||[]){const old=live.get(p.sku);if(p.status!=='active'&&old){pendingSkus.push(p.sku);continue}if(p.status==='active'){const oldImages=(old?.images||[]).map(x=>[x.display_key,x.thumb_key]);const newImages=imageMap.get(p.id)||[];if(!old||old.name!==p.name||old.series!==(p.series||'')||old.category!==p.category||old.keywords!==(p.keywords||'')||old.specification!==(p.specification||'')||JSON.stringify(oldImages)!==JSON.stringify(newImages))pendingSkus.push(p.sku)}}for(const sku of live.keys())if(!(products.results||[]).some(p=>p.sku===sku))pendingSkus.push(sku);let liveSettings={};try{liveSettings=JSON.parse(pub?.payload_json||'{}').settings||{}}catch{}const settingsRows=await env.DB.prepare('SELECT key,value FROM app_settings').all();const publicKeys=['site_name','site_description','brand_color','contact_text','contact_url','logo_url','noindex'];const draftSettings=Object.fromEntries((settingsRows.results||[]).filter(x=>publicKeys.includes(x.key)).map(x=>[x.key,x.value]));const settingsPending=publicKeys.some(k=>(draftSettings[k]||'')!==(liveSettings[k]||''));return {products:products.results||[],categories:categories.results||[],publishedSkus:published.map(p=>p.sku),publishedCount:published.length,pendingCount:pendingSkus.length+(settingsPending?1:0),pendingSkus,settingsPending}}
+async function bootstrap(env){const [products,categories,pub,images]=await Promise.all([env.DB.prepare(`SELECT p.id,p.sku,p.name,p.series,p.specification,p.keywords,COALESCE(price.value,'') AS price,p.status,p.internal_note,c.name AS category,(SELECT COUNT(*) FROM product_images i WHERE i.product_id=p.id) AS photos FROM products p LEFT JOIN app_settings price ON price.key='product_price:'||p.id LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.updated_at DESC,p.sku LIMIT 2000`).all(),env.DB.prepare('SELECT id,name,parent_id,sort_order FROM categories ORDER BY sort_order,name').all(),env.DB.prepare('SELECT payload_json FROM published_catalog WHERE id=1').first(),env.DB.prepare('SELECT product_id,display_key,thumb_key FROM product_images ORDER BY sort_order').all()]);let published=[];try{published=JSON.parse(pub?.payload_json||'{"products":[]}').products||[]}catch{}const live=new Map(published.map(p=>[p.sku,p])),imageMap=new Map();for(const im of images.results||[]){if(!imageMap.has(im.product_id))imageMap.set(im.product_id,[]);imageMap.get(im.product_id).push([im.display_key,im.thumb_key])}const pendingSkus=[];for(const p of products.results||[]){const old=live.get(p.sku);if(p.status!=='active'&&old){pendingSkus.push(p.sku);continue}if(p.status==='active'){const oldImages=(old?.images||[]).map(x=>[x.display_key,x.thumb_key]);const newImages=imageMap.get(p.id)||[];if(!old||old.name!==p.name||old.series!==(p.series||'')||old.category!==p.category||old.keywords!==(p.keywords||'')||(old.price||'')!==p.price||old.specification!==(p.specification||'')||JSON.stringify(oldImages)!==JSON.stringify(newImages))pendingSkus.push(p.sku)}}for(const sku of live.keys())if(!(products.results||[]).some(p=>p.sku===sku))pendingSkus.push(sku);let liveSettings={};try{liveSettings=JSON.parse(pub?.payload_json||'{}').settings||{}}catch{}const settingsRows=await env.DB.prepare('SELECT key,value FROM app_settings').all();const publicKeys=['site_name','site_description','brand_color','contact_text','contact_url','logo_url','noindex'];const draftSettings=Object.fromEntries((settingsRows.results||[]).filter(x=>publicKeys.includes(x.key)).map(x=>[x.key,x.value]));const settingsPending=publicKeys.some(k=>(draftSettings[k]||'')!==(liveSettings[k]||''));return {products:products.results||[],categories:categories.results||[],publishedSkus:published.map(p=>p.sku),publishedCount:published.length,pendingCount:pendingSkus.length+(settingsPending?1:0),pendingSkus,settingsPending}}
 function bytesToBase64(bytes){let out='';for(let i=0;i<bytes.length;i+=0x8000)out+=String.fromCharCode(...bytes.subarray(i,i+0x8000));return btoa(out)}
 function base64ToBytes(value){const raw=atob(value);const out=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);return out}
 async function buildBackup(env){
@@ -85,19 +85,20 @@ function validateBackup(data){
  }
  return {products:data.tables.products.length,categories:data.tables.categories.length,photos:data.tables.product_images.length,imageFiles:data.images.length,image_bytes:decodedImageBytes,published_revisions:data.tables.publish_revisions.length};
 }
-async function makeSnapshot(env){
+async function makeSnapshot(env,productId=null){
  const {results=[]}=await env.DB.prepare(`
-  SELECT p.id,p.sku,p.name,p.series,p.specification,p.keywords,c.name AS category,
+  SELECT p.id,p.sku,p.name,p.series,p.specification,p.keywords,price.value AS price,c.name AS category,
    i.id AS image_id,i.display_key,i.thumb_key,i.alt_text
   FROM products p JOIN categories c ON c.id=p.category_id
   LEFT JOIN product_images i ON i.product_id=p.id
-  WHERE p.status='active' ORDER BY p.sort_order,p.sku,i.sort_order,i.id
- `).all();
+  LEFT JOIN app_settings price ON price.key='product_price:'||p.id
+  WHERE ${productId===null?"p.status='active'":"p.id=?"} ORDER BY p.sort_order,p.sku,i.sort_order,i.id
+ `).bind(...(productId===null?[]:[productId])).all();
  const map=new Map();
  for(const row of results){
   if(!map.has(row.id)){
    map.set(row.id,{sku:row.sku,name:row.name,series:row.series,keywords:row.keywords,
-    category:row.category,specification:row.specification,images:[]});
+    category:row.category,specification:row.specification,...(row.price?{price:row.price}:{}),images:[]});
   }
   if(row.image_id===null)continue;
   if(!row.display_key||!row.thumb_key)throw Error('產品 '+row.sku+' 有照片缺少展示圖或縮圖，請重新處理');
@@ -124,11 +125,58 @@ async function makeSnapshot(env){
   }
   if(missing)throw Error('有展示圖或縮圖在儲存服務中不存在，請先修復照片資料');
  }
+ if(productId!==null)return products[0];
  const {results:settingRows=[]}=await env.DB.prepare('SELECT key,value FROM app_settings').all();
  const publicKeys=['site_name','site_description','brand_color','contact_text','contact_url','logo_url','noindex'];
  const settings=Object.fromEntries(settingRows.filter(row=>publicKeys.includes(row.key)).map(row=>[row.key,row.value]));
  return {products,settings,published_at:new Date().toISOString()};
 }
+function priceStatement(db,price,productLookup){
+ // Keep prices with the existing backed-up metadata without rewriting legacy keywords.
+ return db.prepare(`INSERT INTO app_settings(key,value)
+  SELECT 'product_price:'||id,? FROM products WHERE ${productLookup.field}=?
+  ON CONFLICT(key) DO UPDATE SET value=excluded.value`).bind(price,productLookup.value);
+}
+
+async function publishProduct(env,id,archive){
+ const db=env.DB;
+ // Read the public revision before validating the product so concurrent publishes can be retried.
+ const previous=await db.prepare('SELECT revision,payload_json FROM published_catalog WHERE id=1').first();
+ const product=await db.prepare('SELECT sku FROM products WHERE id=?').bind(id).first();
+ if(!product)return fail('找不到產品',404);
+ let updated;
+ if(!archive){
+  try{updated=await makeSnapshot(env,id)}catch(e){return fail(e.message,422)}
+  if(!updated)return fail('找不到產品',404);
+ }
+ const snapshot=previous?JSON.parse(previous.payload_json):{products:[],settings:{}};
+ const index=snapshot.products.findIndex(item=>item.sku===product.sku);
+ if(index>=0)snapshot.products.splice(index,1,...(updated?[updated]:[]));
+ else if(updated)snapshot.products.push(updated);
+ snapshot.published_at=new Date().toISOString();
+ const payload=JSON.stringify(snapshot),revision=crypto.randomUUID();
+ const published="EXISTS(SELECT 1 FROM published_catalog WHERE id=1 AND revision=?)";
+ const statements=[
+  db.prepare(`INSERT INTO published_catalog(id,revision,payload_json,created_at)
+   SELECT 1,?,?,CURRENT_TIMESTAMP
+   WHERE (SELECT revision FROM published_catalog WHERE id=1) IS ?
+   ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,payload_json=excluded.payload_json,created_at=CURRENT_TIMESTAMP`).bind(revision,payload,previous?.revision??null),
+  db.prepare(`UPDATE products SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND ${published}`).bind(archive?'archived':'active',id,revision),
+  db.prepare(`DELETE FROM published_media WHERE ${published}`).bind(revision),
+  ...['display_key','thumb_key'].map(field=>db.prepare(`INSERT OR IGNORE INTO published_media(image_key)
+   SELECT json_extract(img.value,'$.${field}') FROM json_each(?,'$.products') AS prod,
+   json_each(prod.value,'$.images') AS img
+   WHERE ${published} AND json_extract(img.value,'$.${field}') IS NOT NULL`).bind(payload,revision)),
+  db.prepare(`UPDATE publish_revisions SET status='superseded',notes='已有較新版本發布，請重新預覽'
+   WHERE status='pending' AND ${published}`).bind(revision),
+  db.prepare(`INSERT INTO publish_revisions(revision,status,notes,payload_json)
+   SELECT ?,'published',?,? WHERE ${published}`).bind(revision,archive?'單款商品下架':'單款商品直接公開',payload,revision)
+ ];
+ const [result]=await db.batch(statements);
+ if(!result.meta.changes)return fail('公開型錄已更新，請再試一次',409);
+ return json({ok:true,published:!archive});
+}
+
 // Bounded D1 storage adapter for the no-billing trial.
 function trialImages(db) {
  const lookup=key=>db.prepare('SELECT content_type,size_bytes,data FROM trial_image_objects WHERE object_key=?').bind(key).first();
@@ -249,8 +297,47 @@ export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAG
    return json({checked:batch.length,verified,total:Number(total?.count||0),mismatches,hasMore:results.length>20,nextCursor:batch.at(-1)?.object_key||cursor,note:'逐批核對照片內容，不會刪除原檔；必須檢查全部批次才能確認完整'});
   }
   if(path==='/api/admin/bootstrap'&&method==='GET'){const s=await getSession(request,env);if(!s)return fail('Unauthorized',401);return json(await bootstrap(env));}
-  if(path==='/api/admin/products'&&method==='POST'){if(!await requireAdmin(request,env))return fail('Unauthorized',401);const b=await body(request);if(!b?.sku?.trim()||!b?.name?.trim())return fail('產品編號與名稱必填');const capacity=await env.DB.prepare('SELECT COUNT(*) AS n FROM products').first();if(Number(capacity?.n||0)>=2000)return fail('產品已達 2,000 筆上限，請先整理舊產品',409);const cat=await env.DB.prepare('SELECT id FROM categories WHERE name=?').bind(b.category||'未分類').first();if(!cat)return fail('找不到指定分類');try{const r=await env.DB.prepare(`INSERT INTO products(sku,name,category_id,series,keywords,specification,internal_note,status) VALUES(?,?,?,?,?,?,?,?)`).bind(b.sku.trim(),b.name.trim(),cat.id,b.series||'',b.keywords||'',b.specification||'',b.internal_note||'',b.status==='active'?'active':(b.status==='archived'?'archived':'draft')).run();await env.DB.prepare(`INSERT INTO audit_log(action,entity_type,entity_id,details) VALUES('create','product',?,'新增產品草稿')`).bind(String(r.meta.last_row_id)).run();return json({ok:true,id:r.meta.last_row_id},201)}catch(e){return fail(e.message.includes('UNIQUE')?'此 SKU 已存在': '產品新增失敗',409)}}
-  const productMatch=path.match(/^\/api\/admin\/products\/(\d+)$/);if(productMatch&&method==='PUT'){if(!await requireAdmin(request,env))return fail('Unauthorized',401);const b=await body(request),id=Number(productMatch[1]);if(!b?.name?.trim())return fail('產品名稱必填');const cat=await env.DB.prepare('SELECT id FROM categories WHERE name=?').bind(b.category||'未分類').first();if(!cat)return fail('找不到指定分類');const r=await env.DB.prepare(`UPDATE products SET name=?,category_id=?,series=?,keywords=?,specification=?,internal_note=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?`).bind(b.name.trim(),cat.id,b.series||'',b.keywords||'',b.specification||'',b.internal_note||'',b.status==='active'?'active':(b.status==='archived'?'archived':'draft'),id).run();if(!r.meta.changes)return fail('找不到產品',404);await env.DB.prepare(`INSERT INTO audit_log(action,entity_type,entity_id,details) VALUES('update','product',?,'更新產品草稿')`).bind(String(id)).run();return json({ok:true})}
+  const productMatch=path.match(/^\/api\/admin\/products\/(\d+)$/);
+  const creating=path==='/api/admin/products'&&method==='POST';
+  if(creating||(productMatch&&method==='PUT')){
+   if(!await requireAdmin(request,env))return fail('Unauthorized',401);
+   const b=await body(request),id=creating?null:Number(productMatch[1]);
+   if(typeof b?.name!=='string'||!b.name.trim()||(creating&&(typeof b.sku!=='string'||!b.sku.trim())))return fail('產品編號與名稱必填');
+   if(b.price!==undefined&&(typeof b.price!=='string'||!/^\d{0,9}$/.test(b.price)))return fail('不二價請填寫新台幣整數金額');
+   if(creating){
+    const capacity=await env.DB.prepare('SELECT COUNT(*) AS n FROM products').first();
+    if(Number(capacity?.n||0)>=2000)return fail('產品已達 2,000 筆上限，請先整理舊產品',409);
+   }
+   const cat=await env.DB.prepare('SELECT id FROM categories WHERE name=?').bind(b.category||'未分類').first();
+   if(!cat)return fail('找不到指定分類');
+   const status=['active','archived','draft'].includes(b.status)?b.status:null;
+   const sku=creating?b.sku.trim():null;
+   const fields=[b.name.trim(),cat.id,b.series||'',b.specification||'',b.internal_note||''];
+   const statements=creating?[
+    env.DB.prepare('INSERT INTO products(sku,name,category_id,series,specification,internal_note,keywords,status) VALUES(?,?,?,?,?,?,?,?)')
+     .bind(sku,...fields,b.keywords||'',status||'draft')
+   ]:[
+    env.DB.prepare('UPDATE products SET name=?,category_id=?,series=?,specification=?,internal_note=?,keywords=COALESCE(?,keywords),status=COALESCE(?,status),updated_at=CURRENT_TIMESTAMP WHERE id=?')
+     .bind(...fields,b.keywords??null,status,id)
+   ];
+   if(b.price!==undefined)statements.push(priceStatement(env.DB,b.price?String(Number(b.price)):'',creating?{field:'sku',value:sku}:{field:'id',value:id}));
+   const lookup=creating?'sku':'id';
+   statements.push(env.DB.prepare(`INSERT INTO audit_log(action,entity_type,entity_id,details)
+    SELECT ?,'product',CAST(id AS TEXT),? FROM products WHERE ${lookup}=?`).bind(creating?'create':'update',creating?'新增產品':'更新產品',creating?sku:id));
+   try{
+    const [result]=await env.DB.batch(statements);
+    if(!result.meta.changes)return fail('找不到產品',404);
+    return creating?json({ok:true,id:result.meta.last_row_id},201):json({ok:true});
+   }catch(e){
+    if(creating&&e.message.includes('UNIQUE'))return fail('此 SKU 已存在',409);
+    throw e;
+   }
+  }
+  const productPublish=path.match(/^\/api\/admin\/products\/(\d+)\/(publish|archive)$/);
+  if(productPublish&&method==='POST'){
+   if(!await requireAdmin(request,env))return fail('Unauthorized',401);
+   return await publishProduct(env,Number(productPublish[1]),productPublish[2]==='archive');
+  }
   if(path==='/api/admin/photos/audit'&&method==='GET'){
    if(!await requireAdmin(request,env))return fail('Unauthorized',401);
    const raw=url.searchParams.get('after')||'0';
@@ -459,7 +546,7 @@ export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAG
   const mediaMatch=path.match(/^\/media\/(public\/(?:display|thumb)\/[A-Za-z0-9/_-]+\.(?:webp|jpg))$/);if(mediaMatch&&method==='GET'){const key=mediaMatch[1];const row=await env.DB.prepare(`SELECT image_key FROM published_media WHERE image_key=? LIMIT 1`).bind(key).first();if(!row)return new Response('Not found',{status:404});const obj=await env.IMAGES.get(key);if(!obj)return new Response('Not found',{status:404});return new Response(obj.body,{headers:{'content-type':photoContentType(key),'cache-control':'public, no-cache','etag':obj.httpEtag||''}})}
   if(path==='/api/admin/categories'&&method==='POST'){if(!await requireAdmin(request,env))return fail('Unauthorized',401);const b=await body(request),name=b?.name?.trim();if(!name)return fail('分類名稱必填');try{await env.DB.prepare('INSERT INTO categories(name) VALUES(?)').bind(name).run();return json({ok:true},201)}catch{return fail('分類名稱已存在',409)}}
   if(path==='/catalog/settings.json'&&method==='GET'){const row=await env.DB.prepare('SELECT payload_json FROM published_catalog WHERE id=1').first();let settings={};try{settings=JSON.parse(row?.payload_json||'{}').settings||{}}catch{}const safe={};for(const k of ['site_name','site_description','brand_color','contact_text','contact_url','logo_url','noindex'])if(typeof settings[k]==='string')safe[k]=settings[k];return json(safe,200,{'cache-control':'public, max-age=60','x-robots-tag':'noindex'});}
-  if(path==='/catalog/products.json'&&method==='GET'){const row=await env.DB.prepare('SELECT payload_json FROM published_catalog WHERE id=1').first();let products=[];try{products=JSON.parse(row?.payload_json||'{"products":[]}').products||[]}catch{}products=products.map(p=>({sku:p.sku,name:p.name,series:p.series,keywords:p.keywords,category:p.category,specification:p.specification,images:(p.images||[]).map(im=>({src:im.src,thumb:im.thumb,alt:im.alt}))}));return json(products,200,{'cache-control':'public, max-age=60','x-robots-tag':'noindex'});}
+  if(path==='/catalog/products.json'&&method==='GET'){const row=await env.DB.prepare('SELECT payload_json FROM published_catalog WHERE id=1').first();let products=[];try{products=JSON.parse(row?.payload_json||'{"products":[]}').products||[]}catch{}products=products.map(p=>({sku:p.sku,name:p.name,series:p.series,keywords:p.keywords,price:p.price,category:p.category,specification:p.specification,images:(p.images||[]).map(im=>({src:im.src,thumb:im.thumb,alt:im.alt}))}));return json(products,200,{'cache-control':'public, max-age=60','x-robots-tag':'noindex'});}
   if(path.startsWith('/api/admin/'))return fail('Not found',404);
   if(env.ASSETS){
     if(path==='/admin'||path==='/admin/')return env.ASSETS.fetch(new Request(new URL('/admin/index.html',request.url),request));

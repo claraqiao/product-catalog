@@ -158,7 +158,7 @@ if(!concurrentPhotoOps.includes("btn.disabled=false;select.disabled=false;$('#ph
 console.log('PASS photo upload and gallery mutations cannot overlap and early validation unlocks');
 
 const productSwitch=admin.slice(admin.indexOf("select.addEventListener('change',()=>{currentImages=[]"),admin.indexOf("$('#photoFiles').addEventListener('change'"));
-for(const token of ["$('#photoUpload').textContent='確認上傳照片'","$('#photoProgress').style.width='0%'","$('#photoStatus').textContent='請選擇照片後上傳。'"])if(!productSwitch.includes(token))throw Error('Switching products must reset photo upload UI: '+token);
+for(const token of ["$('#photoUpload').textContent='上傳並公開'","$('#photoProgress').style.width='0%'","$('#photoStatus').textContent='請選擇照片後上傳。'"])if(!productSwitch.includes(token))throw Error('Switching products must reset photo upload UI: '+token);
 console.log('PASS switching products resets photo retry label, progress and status');
 
 const freshGallery=admin.slice(admin.indexOf('async function refreshImages()'),admin.indexOf("select.addEventListener('change'"));
