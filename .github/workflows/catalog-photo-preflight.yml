@@ -1,5 +1,8 @@
 name: Catalog photo preflight
-on: workflow_dispatch
+on:
+  push:
+    branches: [catalog-photo-resize-480]
+    paths: ['.github/workflows/catalog-photo-preflight.yml']
 permissions:
   contents: read
 jobs:
