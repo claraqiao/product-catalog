@@ -15,16 +15,81 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: 'c4761a3460010d52b8ee8a4156a826da'
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-python@v5
         with:
-          node-version: '22'
-      - name: Verify target and measure photo storage
+          python-version: '3.12'
+      - run: python -m pip install --disable-pip-version-check Pillow==12.2.0
+      - name: Test resize without changing any photos
         run: |
-          test -n "$CLOUDFLARE_API_TOKEN" || { echo 'Cloudflare token is not configured'; exit 1; }
-          test "$CLOUDFLARE_ACCOUNT_ID" = 'c4761a3460010d52b8ee8a4156a826da' || { echo 'Cloudflare account does not match the catalog'; exit 1; }
-          npx --yes wrangler@4 d1 execute product-catalog --remote --json --command "
-            SELECT substr(object_key,1,instr(substr(object_key,instr(object_key,'/')+1),'/')+instr(object_key,'/')-1) AS photo_kind,
-                   COUNT(*) AS files, SUM(size_bytes) AS bytes,
-                   SUM(CASE WHEN size_bytes != length(data) THEN 1 ELSE 0 END) AS inconsistent_files
-            FROM trial_image_objects GROUP BY photo_kind;
-          "
+          python - <<'PY'
+          import base64
+          import collections
+          import hashlib
+          import json
+          import os
+          import sys
+          import tempfile
+          import urllib.request
+          from pathlib import Path
+
+          sys.path.insert(0, "tools")
+          from resize_catalog_photos import replacements
+
+          account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
+          database = "72c0fec3-b9ad-4b9c-9ddd-e9880736b65d"
+          endpoint = f"https://api.cloudflare.com/client/v4/accounts/{account}/d1/database/{database}/query"
+
+          def select(sql, params=()):
+              request = urllib.request.Request(
+                  endpoint,
+                  data=json.dumps({"sql": sql, "params": params}).encode(),
+                  headers={
+                      "Authorization": "Bearer " + os.environ["CLOUDFLARE_API_TOKEN"],
+                      "Content-Type": "application/json",
+                  },
+              )
+              with urllib.request.urlopen(request, timeout=25) as response:
+                  result = json.load(response)
+              if not result["success"] or not result["result"][0]["success"]:
+                  raise RuntimeError("Cloudflare rejected the read-only query")
+              return result["result"][0]["results"]
+
+          inventory = "SELECT object_key, content_type, size_bytes FROM trial_image_objects ORDER BY object_key"
+          rows = select(inventory)
+          images = []
+          totals = collections.defaultdict(lambda: {"files": 0, "resized": 0, "before": 0, "after": 0})
+          for row in rows:
+              key = row["object_key"]
+              if not key.startswith(("private/originals/", "public/display/", "public/thumb/")):
+                  continue
+              size = row["size_bytes"]
+              found = select(
+                  "SELECT hex(data) AS payload FROM trial_image_objects WHERE object_key = ? AND content_type = ? AND size_bytes = ?",
+                  (key, row["content_type"], size),
+              )
+              if len(found) != 1:
+                  raise RuntimeError("The photo inventory changed during inspection")
+              photo = bytes.fromhex(found[0]["payload"])
+              if len(photo) != size:
+                  raise RuntimeError("Photo byte count does not match the database")
+              images.append({
+                  "key": key, "type": row["content_type"], "size": size,
+                  "data": base64.b64encode(photo).decode(),
+                  "sha256": hashlib.sha256(photo).hexdigest(),
+              })
+              group = totals[key.split("/")[1]]
+              group["files"] += 1
+              group["before"] += size
+              group["after"] += size
+
+          if rows != select(inventory):
+              raise RuntimeError("The photo inventory changed during inspection")
+          with tempfile.TemporaryDirectory() as directory:
+              batch = Path(directory) / "photos.json"
+              batch.write_text(json.dumps({"format": "catalog-v12-d1-photo-batch", "version": 1, "images": images}))
+              for key, _, original, smaller in replacements([batch]):
+                  group = totals[key.split("/")[1]]
+                  group["resized"] += 1
+                  group["after"] += len(smaller) - len(original)
+          print("RESIZE_TOTALS " + json.dumps(totals, sort_keys=True))
+          PY
