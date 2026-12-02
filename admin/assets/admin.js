@@ -41,6 +41,8 @@
   api('/admin/publish/history').then(r=>{$('#publishHistory').innerHTML=r.revisions.length?`<div class="table-wrap"><table><thead><tr><th>版本</th><th>狀態</th><th>建立時間</th></tr></thead><tbody>${r.revisions.map(x=>`<tr><td>${esc(x.revision.slice(0,12))}…</td><td><span class="pill ${x.status==='published'?'active':'draft'}">${x.status==='published'?'已發布':'待確認'}</span></td><td>${esc(x.created_at)}</td></tr>`).join('')}</tbody></table></div>`:'尚無發布紀錄'}).catch(e=>$('#publishHistory').textContent=e.message)
  }
  function photoPage(){content.innerHTML=intro('照片管理','可多選上傳、查看現有照片、調整順序及刪除。第一張照片會作為封面。','')+`<section class="panel"><label class="field">選擇產品<select id="photoProduct"><option value="">請選擇產品</option>${products.map(p=>`<option value="${p.id}">${esc(p.sku)}　${esc(p.name)}</option>`).join('')}</select></label><div id="existingPhotos" class="photo-gallery"><p class="muted">選擇產品後載入照片。</p></div><hr><label class="field">選取照片（可多選，JPG／PNG／WebP；HEIC 視裝置支援）<input id="photoFiles" type="file" accept="image/*" multiple></label><div id="photoList" class="photo-list">尚未選擇照片</div><div class="progress-track"><div id="photoProgress" class="progress-fill"></div></div><p id="photoStatus" class="muted">每款產品最多 5 張展示照片。免費測試版會將照片壓縮成 WebP 或 JPEG 並移除 EXIF；私有保存的是壓縮後的版本，不是手機裡的原始檔，請自行保留原始照片。</p><div class="modal-actions"><button id="photoUpload" class="primary" disabled>上傳並公開</button></div></section>`;
+  content.insertAdjacentHTML('beforeend', `<section class="panel" style="margin-top:15px"><h3>批次縮圖</h3><p>將已存的原圖和展示照縮到寬 480 像素。先檢查，再下載可還原的備份。</p><div class="modal-actions"><button id="resizePrepare">檢查可縮照片</button><button id="resizeBackup" disabled>下載還原備份</button><button id="resizeApply" class="primary" disabled>套用批次縮圖</button></div><p id="resizeStatus" class="muted" role="status"></p><label class="field">選擇縮圖還原備份<input id="resizeRestoreFile" type="file" accept=".json,application/json"></label><button id="resizeRestore">還原照片</button></section>`);
+  setupBatchResize();
   let chosen=[],currentImages=[],publishPending=false,galleryRequestId=0,galleryMutationPending=false,photoBatchPending=false;const uploadTokens=new WeakMap();const select=$('#photoProduct');
   async function refreshImages(){const pid=select.value,requestId=++galleryRequestId;if(!pid){$('#existingPhotos').innerHTML='<p class="muted">選擇產品後載入照片。</p>';return}try{const r=await api(`/admin/products/${pid}/images`);if(select.value!==pid||requestId!==galleryRequestId)return false;currentImages=r.images||[];const currentProduct=products.find(p=>String(p.id)===pid);if(currentProduct)currentProduct.photos=currentImages.length;$('#existingPhotos').innerHTML=currentImages.length?`<div class="photo-gallery-grid">${currentImages.map((im,i)=>`<article class="photo-thumb"><img src="${esc(im.preview)}" alt="產品照片 ${i+1}" loading="lazy"><b>${i===0?'封面照片':`第 ${i+1} 張`}</b><div class="photo-thumb-actions"><button class="soft-btn" data-move="up" data-index="${i}" ${i===0?'disabled':''}>上移</button><button class="soft-btn" data-move="down" data-index="${i}" ${i===currentImages.length-1?'disabled':''}>下移</button><button class="text-btn danger" data-delete-image="${esc(String(im.id))}">刪除</button></div></article>`).join('')}</div>`:'<p class="muted">這款產品目前沒有照片。</p>';
    $('#existingPhotos').querySelectorAll('[data-move]').forEach(b=>b.addEventListener('click',async()=>{if(galleryMutationPending||photoBatchPending)return;galleryMutationPending=true;const i=Number(b.dataset.index),j=b.dataset.move==='up'?i-1:i+1,ids=currentImages.map(x=>x.id);[ids[i],ids[j]]=[ids[j],ids[i]];b.disabled=true;try{await api(`/admin/products/${pid}/images/reorder`,{method:'POST',body:JSON.stringify({ids})});await refreshImages();notify('照片順序已更新')}catch(e){notify('排序失敗：'+e.message)}finally{galleryMutationPending=false}}));
@@ -118,6 +120,108 @@
   let csvText='';const fileInput=$('#csvFile');fileInput.addEventListener('change',async()=>{const f=fileInput.files?.[0];csvText='';$('#csvResult').innerHTML='';$('#csvFileName').textContent=f?`${f.name}（${(f.size/1024).toFixed(1)} KB）`:'尚未選擇檔案';$('#csvPreview').disabled=!f;if(f){try{csvText=await f.text()}catch(e){notify('無法讀取檔案')}}});
   $('#csvPreview').addEventListener('click',async()=>{try{const r=await api('/admin/import/preview',{method:'POST',body:JSON.stringify({csv:csvText})});$('#csvResult').innerHTML=`<div class="notice" style="margin-top:18px">乾跑結果：共 ${r.total} 列，可新增 ${r.valid} 列。${r.canImport?'檢查通過；按下匯入後才會寫入資料庫。':'發現問題，請修正 CSV 後重新檢查。'}</div>${r.issues.length?`<ul class="issue-list">${r.issues.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}${r.canImport?'<div class="modal-actions"><button id="csvDoImport" class="primary">確認匯入為草稿</button></div>':''}`;$('#csvDoImport')?.addEventListener('click',async()=>{if(!confirm('確定匯入這些產品？所有資料會先建立為草稿，不會自動公開。'))return;try{const done=await api('/admin/import',{method:'POST',body:JSON.stringify({csv:csvText})});notify(`已匯入 ${done.imported} 筆草稿`);await load()}catch(e){notify('匯入失敗：'+e.message)}})}catch(e){$('#csvResult').innerHTML=`<div class="notice">檢查失敗：${esc(e.message)}</div>`}});
   $('#csvExport').addEventListener('click',async()=>{try{const r=await fetch('/api/admin/export.csv',{credentials:'same-origin'});if(!r.ok)throw Error(`匯出失敗 (${r.status})`);const blob=await r.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='catalog-products.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);notify('CSV 已準備下載')}catch(e){notify(e.message)}})
+ }
+
+ function setupBatchResize(){
+  const prepare=$('#resizePrepare'),save=$('#resizeBackup'),apply=$('#resizeApply'),restore=$('#resizeRestore'),status=$('#resizeStatus');
+  const workingButtons=[prepare,save,apply,restore];
+  const asBlob=row=>new Blob([Uint8Array.from(atob(row.data),char=>char.charCodeAt(0))],{type:row.type});
+  const digest=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),byte=>byte.toString(16).padStart(2,'0')).join('');
+  const toPublicKey=key=>key.startsWith('private/originals/')||key.startsWith('public/display/');
+  let changes=[],backupDownloaded=false;
+  async function run(work){
+   const previous=workingButtons.map(button=>button.disabled);
+   workingButtons.forEach(button=>button.disabled=true);
+   try{await work()}catch(error){status.textContent=error.message}
+   finally{workingButtons.forEach((button,i)=>button.disabled=previous[i]);save.disabled=!changes.length;apply.disabled=!changes.length||!backupDownloaded}
+  }
+  async function send(row,expected,blob,mode){
+   const form=new FormData();
+   form.set('key',row.key);
+   form.set('expected',expected);
+   form.set('photo',blob);
+   form.set('mode',mode);
+   await api('/admin/photos/resize',{method:'PUT',body:form});
+  }
+  prepare.onclick=()=>run(async()=>{
+   changes=[];backupDownloaded=false;
+   const prepared=[];
+   let cursor='',checked=0,bytes=0;
+   do{
+    const batch=await api('/admin/backup/images?cursor='+encodeURIComponent(cursor));
+    if(batch.format!=='catalog-v12-d1-photo-batch'||!Array.isArray(batch.images))throw Error('無法讀取照片備份');
+    for(const row of batch.images){
+     if(!toPublicKey(row.key))continue;
+     const original=asBlob(row);
+     if(original.size!==row.size||await digest(original)!==row.sha256)throw Error('照片備份驗證失敗');
+     status.textContent='正在檢查照片，已完成 '+(++checked)+' 個檔案…';
+     const {image,cleanup}=await decodePhoto(original);
+     try{
+      if(image.width<=480)continue;
+      const canvas=document.createElement('canvas');
+      canvas.width=480;
+      canvas.height=Math.max(1,Math.round(image.height*480/image.width));
+      canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
+      const smaller=await new Promise(resolve=>canvas.toBlob(resolve,row.type,.82));
+      if(!smaller||smaller.type!==row.type||smaller.size>=original.size)continue;
+      bytes+=original.size;
+      if(bytes>24*1024*1024)throw Error('這批照片超過 iPad 單次處理上限，尚未修改照片');
+      prepared.push({row,smaller,newHash:await digest(smaller)});
+     }finally{cleanup()}
+    }
+    if(batch.hasMore&&(!batch.nextCursor||batch.nextCursor<=cursor))throw Error('照片備份批次不完整');
+    cursor=batch.hasMore?batch.nextCursor:'';
+   }while(cursor);
+   changes=prepared;
+   const savings=changes.reduce((sum,item)=>sum+item.row.size-item.smaller.size,0);
+   status.textContent='可縮小 '+changes.length+' 個檔案，預計省 '+(savings/1048576).toFixed(2)+' MiB。'+(changes.length?'請先下載還原備份。':'');
+  });
+  save.onclick=()=>{
+   const backup={format:'catalog-resize-rollback',version:1,photos:changes.map(({row,newHash})=>({row,newHash}))};
+   const link=document.createElement('a');
+   link.href=URL.createObjectURL(new Blob([JSON.stringify(backup)],{type:'application/json'}));
+   link.download='型錄照片縮圖還原備份.json';
+   document.body.append(link);link.click();link.remove();
+   setTimeout(()=>URL.revokeObjectURL(link.href),60000);
+   backupDownloaded=true;apply.disabled=false;
+   status.textContent='已要求下載備份。確認 iPad「檔案」裡看得到備份後，再按套用。';
+  };
+  apply.onclick=()=>{
+   if(!backupDownloaded||!window.confirm('已確認備份存到「檔案」？確定後會替換型錄照片。'))return;
+   run(async()=>{
+    let completed=0;
+    for(const {row,smaller} of changes){
+     status.textContent='正在套用 '+completed+'／'+changes.length+' 個檔案…';
+     try{await send(row,row.sha256,smaller,'resize')}
+     catch(error){throw Error('已完成 '+completed+' 個檔案。'+error.message+'。可重試或使用備份還原。')}
+     completed++;
+    }
+    changes=[];backupDownloaded=false;
+    status.textContent='已完成縮圖，共替換 '+completed+' 個檔案。';
+   });
+  };
+  restore.onclick=()=>run(async()=>{
+   const file=$('#resizeRestoreFile').files[0];
+   if(!file||file.size>36*1024*1024)throw Error('請選取有效的縮圖還原備份檔');
+   const backup=JSON.parse(await file.text());
+   if(backup.format!=='catalog-resize-rollback'||backup.version!==1||!Array.isArray(backup.photos))throw Error('縮圖備份格式不符');
+   const seen=new Set();
+   const originals=[];
+   for(const {row,newHash} of backup.photos){
+    const original=asBlob(row);
+    if(!toPublicKey(row.key)||seen.has(row.key)||!(/^[a-f0-9]{64}$/).test(newHash)||original.size!==row.size||await digest(original)!==row.sha256)throw Error('縮圖備份完整性驗證失敗');
+    seen.add(row.key);originals.push({row,newHash,original});
+   }
+   if(!window.confirm('確定要用備份還原這批照片？'))return;
+   let completed=0;
+   for(const {row,newHash,original} of originals){
+    try{await send(row,newHash,original,'restore')}
+    catch(error){throw Error('已核對或還原 '+completed+' 個檔案。'+error.message)}
+    completed++;
+   }
+   changes=[];backupDownloaded=false;
+   status.textContent='已核對或還原 '+completed+' 個檔案。';
+  });
  }
  function backupPage(){content.innerHTML=intro('備份與還原','測試版備份包含產品、分類、已儲存的壓縮照片、設定及版本資訊；不包含上傳前的相機原始檔。','')+`<div class="notice">目前備份照片總量上限為 18 MiB，超過時整份備份會失敗，無法用此功能備份每季約 800 張照片。還原功能也尚未完成；在完成大量照片備份與還原前，請保留 iPad／手機上的原始照片，不要把本網站當成唯一備份。</div><section class="panel"><h3>下載測試版備份</h3><p>備份檔會包含產品資料及網站已儲存的壓縮照片。請下載後保存到 iPad「檔案」或其他安全位置。備份不包含管理密碼與工作階段憑證。</p><div class="modal-actions"><button id="backupDownload" class="primary">產生並下載備份</button><span id="backupStatus" class="muted">尚未產生備份</span></div></section><section class="panel" style="margin-top:15px"><h3>另外保存商品資料（不含照片）</h3><p>當照片超過 18 MiB，仍可單獨下載商品、分類與網站設定。這不是完整備份，也無法直接還原照片。</p><a class="outline-btn" href="/api/admin/backup/tables" download="catalog-tables-only.json">下載商品資料 JSON</a><p>已下載商品資料檔案核對：</p><input id="tablesVerifyFile" type="file" accept=".json,application/json"><p id="tablesVerifyStatus" class="muted">尚未選擇檔案</p></section><section class="panel" style="margin-top:15px"><h3>完整備份準備檢查</h3><p>檢查資料表、照片數量、容量、R2 狀態與分批備份所需次數。這是唯讀檢查，不會刪除資料。</p><button id="backupPreflight" class="outline-btn">檢查備份準備狀態</button><p id="backupPreflightStatus" class="muted">尚未檢查</p></section><section class="panel" style="margin-top:15px"><h3>疑似未使用照片</h3><p>找出 D1 中沒有被商品照片或已發布頁面引用的檔案。只產生報告，不會刪除。</p><button id="orphanPhotoReport" class="outline-btn">下載疑似未使用照片清單</button><p id="orphanPhotoStatus" class="muted">尚未檢查</p></section><section class="panel" style="margin-top:15px"><h3>商品資料健康檢查</h3><p>一次核對商品、照片欄位、缺少照片的上架商品，以及已發布的檔案數量；不會更動資料。</p><button id="catalogAudit" class="outline-btn">檢查全部商品資料</button> <button id="catalogIssueExport" class="outline-btn">下載全部問題商品清單</button><p id="catalogAuditStatus" class="muted">尚未檢查</p></section><section class="panel" style="margin-top:15px"><h3>核對網站照片是否遺失</h3><p>逐批檢查每件商品的照片檔案是否存在，不會修改或刪除資料。</p><button id="photoIntegrityAudit" class="outline-btn">開始檢查全部商品照片</button><p id="photoIntegrityStatus" class="muted">尚未檢查</p></section><section class="panel" style="margin-top:15px"><h3>逐批下載 D1 照片</h3><p>每批最多 10 個壓縮照片檔案。每按一次下載一份 JSON，請在 iPad「檔案」中確認已保存，再按下一批。只包含 D1 照片，不含 R2；目前不能直接還原。大量照片需要下載很多批次。</p><button id="backupPhotoBatch" class="outline-btn">下載第一批 D1 照片</button> <button id="backupPhotoReset" class="outline-btn">重新從第一批開始</button><p>驗證已下載的照片批次：<input id="backupBatchVerifyFile" type="file" accept=".json,application/json"></p><p id="backupBatchVerifyStatus" class="muted">尚未選擇批次檔案</p><section><h4>離線核對整組照片備份</h4><p>同時選擇「商品資料 JSON」和全部「D1 照片批次 JSON」。逐一核對照片校驗碼、重複檔案、商品參照及缺少檔案。僅讀取 iPad 選取的檔案，不會上傳或更動網站。</p><p>建議同時選取「備份清單 JSON」，用來核對照片檔案總數；如果未選清單，僅能檢查已選取的檔案。</p><button id="backupManifestDownload" class="outline-btn">下載備份清單 JSON</button><input id="backupSetFiles" type="file" accept=".json,application/json" multiple><button id="backupSetVerify" class="outline-btn">核對整組備份</button><p id="backupSetStatus" class="muted">尚未核對</p></section><p id="backupPhotoBatchStatus" class="muted">尚未下載</p></section><section class="panel" style="margin-top:15px"><h3>檢查備份檔</h3><p>選擇之前下載的 JSON 備份檔，系統會檢查版本、資料表及照片項目。這個階段只提供完整性檢查，尚未開放覆蓋還原。</p><label class="field">選擇備份檔<input id="backupFile" type="file" accept=".json,application/json"></label><div id="backupInspectResult" class="muted">尚未選擇備份檔</div><button id="backupInspect" class="outline-btn" disabled>檢查備份內容</button></section><div class="notice" style="margin-top:15px">安全提醒：正式覆蓋還原會取代目前資料。必須先完成還原前自動備份、原子回復及實際測試；這些驗證尚未完成，因此目前不會提供可能造成資料遺失的還原按鈕。</div>`;
   $('#backupDownload').addEventListener('click',async()=>{const b=$('#backupDownload'),status=$('#backupStatus');b.disabled=true;b.textContent='正在整理資料與照片…';status.textContent='請保持此頁開啟直到下載開始';try{const r=await fetch('/api/admin/backup/export',{credentials:'same-origin'});if(!r.ok){let e={};try{e=await r.json()}catch{}throw Error(e.error||`備份失敗 (${r.status})`)}const blob=await r.blob(),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=`產品型錄完整備份_${new Date().toISOString().slice(0,10)}.json`;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),5000);status.textContent=`備份檔已準備下載（${(blob.size/1024/1024).toFixed(2)} MB）`;notify('備份檔已準備下載')}catch(e){status.textContent='備份未完成：'+e.message;notify('備份失敗：'+e.message)}finally{b.disabled=false;b.textContent='重新產生並下載備份'}});
