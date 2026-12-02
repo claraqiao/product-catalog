@@ -368,6 +368,32 @@ export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAG
    const tables={};for(const name of names){const {results=[]}=await env.DB.prepare('SELECT * FROM '+name).all();tables[name]=results}
    return new Response(JSON.stringify({format:'catalog-v12-tables-only',version:1,created_at:new Date().toISOString(),tables,includesPhotos:false,restorable:false,note:'僅商品與網站資料，不包含照片檔案，不能視為完整備份或直接還原'}),{headers:{'content-type':'application/json; charset=utf-8','content-disposition':'attachment; filename="catalog-tables-only.json"','cache-control':'private, no-store'}});
   }
+  if(path==='/api/admin/photos/resize'&&method==='PUT'){
+   if(!await requireAdmin(request,env))return fail('Unauthorized',401);
+   if(!env.IMAGES_IS_TRIAL)return fail('目前只支援 D1 照片',409);
+   if(Number(request.headers.get('content-length')||0)>550000)return fail('照片檔案過大',413);
+   const form=await request.formData();
+   const key=form.get('key'),expected=form.get('expected'),photo=form.get('photo');
+   const restoring=form.get('mode')==='restore';
+   if(typeof key!=='string'||!(/^(?:private\/originals|public\/display)\/\d+\/[A-Za-z0-9_-]+\.(?:jpg|webp|png)$/).test(key)||
+      typeof expected!=='string'||!(/^[a-f0-9]{64}$/).test(expected)||!(photo instanceof Blob)||!photo.size||photo.size>524288){
+    return fail('照片替換資料有誤',422);
+   }
+   const row=await env.DB.prepare('SELECT content_type, data FROM trial_image_objects WHERE object_key=?').bind(key).first();
+   if(!row)return fail('原有照片已不存在',409);
+   if(photo.type!==row.content_type||!await validImage(photo,row.content_type))return fail('照片格式與原檔不符',422);
+   const next=await photo.arrayBuffer();
+   const old=new Uint8Array(row.data);
+   const digest=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),byte=>byte.toString(16).padStart(2,'0')).join('');
+   const oldDigest=await digest(old);
+   if(oldDigest===await digest(next))return json({ok:true});
+   if(oldDigest!==expected)return fail('照片已變更，請重新檢查',409);
+   if(!restoring&&next.byteLength>=old.byteLength)return fail('縮圖必須比原檔小',422);
+   const updated=await env.DB.prepare('UPDATE trial_image_objects SET size_bytes=?,data=? WHERE object_key=? AND content_type=? AND data=?')
+    .bind(next.byteLength,next,key,row.content_type,old.buffer).run();
+   if(updated.meta?.changes!==1)return fail('照片已變更，請重新檢查',409);
+   return json({ok:true});
+  }
   if(path==='/api/admin/backup/images'&&method==='GET'){
    if(!await requireAdmin(request,env))return fail('Unauthorized',401);
    const cursor=url.searchParams.get('cursor')||'';
