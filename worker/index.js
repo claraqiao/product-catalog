@@ -613,7 +613,11 @@ export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAG
    if(!Number.isInteger(pid)||!pid||!(o instanceof File)||!(d instanceof File)||!(t instanceof File)||!/^[0-9a-f-]{36}$/i.test(token))return fail('照片資料不完整');
    const prior=await env.DB.prepare('SELECT product_id FROM photo_upload_requests WHERE token=?').bind(token).first();if(prior)return prior.product_id===pid?json({ok:true,uploaded:1,duplicateRequest:true}):fail('上傳識別碼已被其他產品使用',409);
    const product=await env.DB.prepare('SELECT sku FROM products WHERE id=?').bind(pid).first();if(!product)return fail('找不到產品',404);
-   const photoLimit=isClearanceSku(product.sku)?20:5;
+   const clearance=isClearanceSku(product.sku);
+   const photoLimit=clearance?20:5;
+   const filename=String(fd.get('sourceFilename')||'').slice(0,255).normalize('NFKC');
+   const match=clearance?filename.match(/(?:^|[^0-9])([0-9]{3})[-_–— ]*([0-9]{4})(?![0-9])/):null;
+   const altText=match?'特價照片 '+match[1]+'-'+match[2]:'';
    const count=await env.DB.prepare('SELECT COUNT(*) AS n FROM product_images WHERE product_id=?').bind(pid).first();if((count?.n||0)>=photoLimit)return fail('這批最多 '+photoLimit+' 張展示照片，請先移除舊照片',409);
    if(!['image/jpeg','image/png','image/webp'].includes(o.type)||!['image/webp','image/jpeg'].includes(d.type)||!['image/webp','image/jpeg'].includes(t.type))return fail('僅支援 JPG、PNG、WebP，展示圖必須為 WebP 或 JPEG');
    if(!o.size||!d.size||!t.size)return fail('照片檔案不可為空白',400);if(o.size+d.size+t.size>3*1024*1024)return fail('免費測試版單次照片總量不可超過 3 MiB',413);if(o.size>512*1024||d.size>512*1024||t.size>512*1024)return fail('免費測試版每張原圖、展示圖及縮圖都不可超過 512 KiB，請先壓縮照片',413);
@@ -622,9 +626,9 @@ export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAG
    try{
     await env.IMAGES.put(okey,o.stream(),{httpMetadata:{contentType:o.type}});await env.IMAGES.put(dkey,d.stream(),{httpMetadata:{contentType:d.type,cacheControl:'public, max-age=31536000, immutable'}});await env.IMAGES.put(tkey,t.stream(),{httpMetadata:{contentType:t.type,cacheControl:'public, max-age=31536000, immutable'}});
     const [inserted]=await env.DB.batch([
-     env.DB.prepare(`INSERT INTO product_images(product_id,original_key,display_key,thumb_key,image_hash,sort_order,is_cover)
-      SELECT ?,?,?,?,'',COALESCE(MAX(sort_order)+1,0),COUNT(*)=0
-      FROM product_images WHERE product_id=? HAVING COUNT(*)<?`).bind(pid,okey,dkey,tkey,pid,photoLimit),
+     env.DB.prepare(`INSERT INTO product_images(product_id,original_key,display_key,thumb_key,image_hash,alt_text,sort_order,is_cover)
+      SELECT ?,?,?,?,'',?,COALESCE(MAX(sort_order)+1,0),COUNT(*)=0
+      FROM product_images WHERE product_id=? HAVING COUNT(*)<?`).bind(pid,okey,dkey,tkey,altText,pid,photoLimit),
      env.DB.prepare(`INSERT INTO photo_upload_requests(token,product_id,created_at)
       SELECT ?,product_id,CURRENT_TIMESTAMP FROM product_images WHERE original_key=?`).bind(token,okey),
      env.DB.prepare(`INSERT INTO audit_log(action,entity_type,entity_id,details)
