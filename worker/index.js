@@ -239,6 +239,18 @@ function imageStoreWithLegacyFallback(r2,db,allowWrites=false){
 }
 export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAGES:trialImages(env.DB),IMAGES_IS_TRIAL:true};else if(env.IMAGES&&env.DB)env={...env,IMAGES_R2:env.IMAGES,IMAGES:imageStoreWithLegacyFallback(env.IMAGES,env.DB,env.ALLOW_R2_WRITES==='true')};const url=new URL(request.url),path=url.pathname,method=request.method;
  try{
+  if(path==='/admin/catalog-preview'&&(method==='GET'||method==='HEAD')){
+   if(!await requireAdmin(request,env)){
+    return new Response(null,{status:302,headers:{location:'/admin','cache-control':'no-store'}});
+   }
+   if(!env.ASSETS)return new Response('Not found',{status:404});
+   const pageUrl=new URL('/',request.url);
+   const response=await env.ASSETS.fetch(new Request(pageUrl,{method}));
+   const headers=new Headers(response.headers);
+   headers.set('cache-control','private, no-store');
+   headers.set('x-robots-tag','noindex, nofollow');
+   return new Response(response.body,{status:response.status,headers});
+  }
   if(path==='/api/health'&&method==='GET'){if(!env.DB)return json({ok:false,service:'catalog-api',error:'D1 database binding missing'},503);await ensureTrialSchema(env.DB);const required=['categories','products','product_images','publish_revisions','audit_log','app_settings','admin_rate_limits','published_catalog','published_media','photo_upload_requests','trial_image_objects'];const schema=await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table'").all();const existing=new Set((schema.results||[]).map(row=>row.name));if(required.some(name=>!existing.has(name)))return json({ok:false,service:'catalog-api',error:'D1 schema not ready'},503);return json({ok:true,service:'catalog-api'});}
   if(env.DB)await ensureTrialSchema(env.DB);
   if(path==='/api/login'&&method==='POST'){if(!sameOrigin(request)||!request.headers.get('Origin'))return fail('來源驗證失敗',403);const b=await body(request);if(!b||typeof b.username!=='string'||typeof b.password!=='string')return fail('請輸入帳號與密碼');if(!env.SESSION_SECRET||!env.ADMIN_PASSWORD_HASH)return fail('管理者安全設定尚未完成',503);const passwordHash=String(env.ADMIN_PASSWORD_HASH).trim();if(!passwordHashPattern.test(passwordHash))return fail('管理密碼設定格式不正確，請檢查 Cloudflare Secret',503);const username=String(env.ADMIN_USERNAME||'admin').trim()||'admin',now=Math.floor(Date.now()/1000);let limit=await env.DB.prepare('SELECT attempts,window_started,locked_until FROM admin_rate_limits WHERE username=?').bind(username).first();if(limit&&limit.locked_until>now)return fail('登入嘗試過多，請稍後再試',429);if(limit&&now-limit.window_started>900){await env.DB.prepare('DELETE FROM admin_rate_limits WHERE username=?').bind(username).run();limit=null}let valid;try{valid=b.username===username&&await verifyPassword(b.password,passwordHash)}catch(e){

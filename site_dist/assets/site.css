@@ -117,6 +117,9 @@
   margin-top: 8px;
 }
 @media (max-width: 767px) {
+  .grid.preview-grid:not(.two) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
   .tools input {
     flex-basis: 100%;
     font-size: 16px;
