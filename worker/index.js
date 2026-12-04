@@ -335,7 +335,11 @@ export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAG
    const input=await body(request);
    const headers={Authorization:'Bearer '+token};
    const root='https://photospicker.googleapis.com/v1';
-   const call=(url,options={})=>fetch(url,{...options,headers:{...headers,...options.headers},redirect:'error',signal:AbortSignal.timeout(15000)});
+   const call=async(url,options={})=>{
+    const response=await fetch(url,{...options,headers:{...headers,...options.headers},redirect:'manual',signal:AbortSignal.timeout(15000)});
+    if(response.status>=300&&response.status<400)throw Error('Google 相簿傳回非預期的轉址，請稍後再試。');
+    return response;
+   };
    const read=async response=>{
     if(!response.ok)throw Error(response.status===401||response.status===403?'Google 相簿授權未完成或已失效，請重新連接。':'Google 相簿暫時無法讀取（'+response.status+'）。');
     return response.json();
