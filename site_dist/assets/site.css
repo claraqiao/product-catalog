@@ -100,3 +100,19 @@
     font-size: 16px;
   }
 }
+
+.intro .brand-wordmark {
+  position: relative;
+  flex: none;
+  width: min(218px, 72%);
+  aspect-ratio: 840 / 630;
+  overflow: hidden;
+}
+.brand-wordmark img {
+  position: absolute;
+  width: 206.43%;
+  max-width: none;
+  height: auto;
+  left: -51.2%;
+  top: -8.6%;
+}
