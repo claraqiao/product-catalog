@@ -36,7 +36,7 @@
  // Browsing preferences are optional: private mode or disabled storage must not break the catalog.
  const stateKey=managerPreview?'catalog-preview-browse-v1':'catalog-browse-v1';
  function readBrowseState(){try{const value=JSON.parse(sessionStorage.getItem(stateKey)||'{}');return value&&typeof value==='object'?value:{}}catch{return {}}}
- function saveBrowseState(){try{sessionStorage.setItem(stateKey,JSON.stringify({category:cat.value,sort:sort.value,pageSize:pageSize.value,columns:grid.classList.contains('two')?2:3}))}catch{}}
+ function saveBrowseState(){try{sessionStorage.setItem(stateKey,JSON.stringify({category:cat.value,pageSize:pageSize.value,columns:grid.classList.contains('two')?2:3}))}catch{}}
  const savedBrowse=readBrowseState();
 
  function imageSource(im){return im.src||im.display||im.thumb;}
@@ -159,7 +159,7 @@
  viewer.addEventListener('touchstart',e=>{touchX=e.changedTouches[0].clientX;touchY=e.changedTouches[0].clientY},{passive:true});viewer.addEventListener('touchend',e=>{const dx=e.changedTouches[0].clientX-touchX,dy=e.changedTouches[0].clientY-touchY;if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy)*1.3)move(dx<0?1:-1)},{passive:true});
  if(managerPreview){
    if([24,48].includes(Number(savedBrowse.pageSize)))pageSize.value=String(savedBrowse.pageSize);
-   if(['default','sku','name','series'].includes(savedBrowse.sort))sort.value=savedBrowse.sort;
+   sort.value='name';
  }
  if(typeof savedBrowse.category==='string'&&[...cat.options].some(o=>o.value===savedBrowse.category))cat.value=savedBrowse.category;
  filter();if(!clearance)syncProductLink();
