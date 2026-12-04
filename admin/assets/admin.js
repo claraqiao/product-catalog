@@ -12,6 +12,114 @@
  $('#logoutBtn').addEventListener('click',async()=>{try{await api('/logout',{method:'POST',body:'{}'})}catch{}showLogin()});
  $('#menuBtn').addEventListener('click',()=>$('.sidebar').classList.toggle('open'));
  $('#mainNav').addEventListener('click',e=>{const b=e.target.closest('[data-page]');if(!b)return;if(uploadingPhotos){notify('照片上傳中，請等候完成');return;}page=b.dataset.page;document.querySelectorAll('.nav-item').forEach(x=>x.classList.toggle('active',x===b));$('.sidebar').classList.remove('open');render()});
+ let googleIdentity;
+ function loadGoogleIdentity(){
+  if(window.google?.accounts?.oauth2)return Promise.resolve();
+  googleIdentity ||= new Promise((resolve,reject)=>{
+   const script=document.createElement('script');
+   script.src='https://accounts.google.com/gsi/client';
+   script.async=true;
+   script.onload=resolve;
+   script.onerror=()=>{script.remove();reject(Error('Google 登入服務暫時無法載入'));};
+   document.head.append(script);
+  }).catch(e=>{googleIdentity=null;throw e;});
+  return googleIdentity;
+ }
+
+ function setupGooglePhotos(select,limit,occupied,onPhotos){
+  const start=$('#googlePhotos'),open=$('#googlePhotosOpen'),read=$('#googlePhotosRead'),status=$('#googlePhotosStatus');
+  let auth,token='',session='',target='';
+  const call=(payload,accessToken=token)=>api('/admin/google-photos/picker',{
+   method:'POST',headers:{'X-Google-Photos-Token':accessToken},body:JSON.stringify(payload)
+  });
+  function clearSession(){
+   if(session)call({action:'close',id:session}).catch(()=>{});
+   session='';token='';open.hidden=true;read.hidden=true;
+  }
+  select.addEventListener('change',()=>{
+   clearSession();
+   start.disabled=!auth;
+   status.textContent='';
+  });
+  api('/admin/google-photos/config').then(async({clientId})=>{
+   if(!start.isConnected)return;
+   if(!clientId){status.textContent='Google 相簿尚未連接。';return;}
+   await loadGoogleIdentity();
+   if(!start.isConnected)return;
+   auth=window.google.accounts.oauth2.initTokenClient({
+    client_id:clientId,
+    scope:'https://www.googleapis.com/auth/photospicker.mediaitems.readonly',
+    error_callback:()=>{if(start.isConnected){start.disabled=false;status.textContent='Google 登入視窗未完成，請重試。';}},
+    callback:async result=>{
+     if(!start.isConnected||target!==select.value)return;
+     try{
+      if(!result.access_token)throw Error('Google 相簿授權未完成。');
+      token=result.access_token;
+      const accessToken=token;
+      const resultSession=await call({action:'create',limit},accessToken);
+      if(!start.isConnected||target!==select.value||token!==accessToken){
+       call({action:'close',id:resultSession.id},accessToken).catch(()=>{});
+       return;
+      }
+      session=resultSession.id;open.href=resultSession.pickerUri;
+      open.hidden=false;read.hidden=false;
+      status.textContent='點「開啟 Google 相簿」挑照片，完成後回來點「讀取已選照片」。';
+     }catch(e){status.textContent=e.message;}
+     finally{if(start.isConnected)start.disabled=false;}
+    }
+   });
+   start.disabled=false;
+  }).catch(e=>{status.textContent=e.message;});
+  start.addEventListener('click',()=>{
+   if(!select.value){status.textContent='請先選擇商品或新增一批照片。';return;}
+   if(uploadingPhotos)return;
+   clearSession();target=select.value;start.disabled=true;
+   status.textContent='請在 Google 視窗中授權選取照片。';
+   try{auth.requestAccessToken();}
+   catch(e){start.disabled=false;status.textContent='無法開啟 Google 登入，請重試。';}
+  });
+  read.addEventListener('click',async()=>{
+   if(!session||target!==select.value||uploadingPhotos)return;
+   const id=session,accessToken=token;
+   read.disabled=start.disabled=uploadingPhotos=true;
+   select.disabled=true;$('#photoFiles').disabled=true;
+   try{
+    status.textContent='正在讀取 Google 相簿選取結果…';
+    const result=await call({action:'read',id},accessToken);
+    if(!result.ready){status.textContent='請先在 Google 相簿按「完成」，再回來讀取。';return;}
+    if(result.photos.length+occupied()>limit){
+     status.textContent='加入後會超過 '+limit+' 張，請重新選取較少的照片。';
+     return;
+    }
+    const files=[];
+    let failed=0;
+    for(const photo of result.photos){
+     status.textContent='正在讀取 Google 照片 '+(files.length+failed+1)+'／'+result.photos.length;
+     try{
+      const response=await fetch('/api/admin/google-photos/picker',{
+       method:'POST',credentials:'same-origin',
+       headers:{'Content-Type':'application/json','X-Google-Photos-Token':accessToken},
+       body:JSON.stringify({action:'image',baseUrl:photo.baseUrl})
+      });
+      if(!response.ok)throw Error('照片讀取失敗');
+      const blob=await response.blob();
+      if(!blob.size)throw Error('照片內容是空的');
+      files.push(new File([blob],photo.name||'Google 相簿照片',{type:blob.type}));
+     }catch{failed++;}
+    }
+    if(failed){
+     status.textContent='有 '+failed+' 張照片讀取失敗。請按「讀取已選照片」重試這批。';
+     return;
+    }
+    if(files.length)onPhotos(files);
+    status.textContent=files.length?'已加入 '+files.length+' 張照片，請確認後再上傳。':'沒有讀到可上傳的照片，請重新選取。';
+    if(result.skipped)status.textContent+=' 已略過 '+result.skipped+' 個影片。';
+    clearSession();
+   }catch(e){status.textContent=e.message;}
+   finally{read.disabled=start.disabled=uploadingPhotos=false;select.disabled=false;$('#photoFiles').disabled=false;}
+  });
+ }
+
  function esc(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
  function intro(title,desc,action=''){return `<div class="page-intro"><div><h2>${title}</h2><p>${desc}</p></div>${action}</div>`}
  function stat(label,num,sub){return `<div class="stat-card"><span>${label}</span><strong>${num}</strong><small>${sub}</small></div>`}
@@ -57,7 +165,7 @@
  function photoPage(clearance=false){
   const photoLimit=clearance?20:5;
   const photoProducts=products.filter(p=>/^SALE-[0-9a-f-]{36}$/i.test(p.sku)===clearance);
-  content.innerHTML=(clearance?intro('特價專區','每批最多 20 張，所有批次會顯示在同一頁。','<button class="primary" id="newSaleBatch">新增一批照片</button>'):intro('照片管理','可多選上傳、查看現有照片、調整順序及刪除。第一張照片會作為封面。',''))+`<section class="panel"><label class="field">${clearance?"選擇批次":"選擇產品"}<select id="photoProduct"><option value="">${clearance?"請新增或選擇批次":"請選擇產品"}</option>${photoProducts.map(p=>`<option value="${p.id}">${clearance ? `批次 ${p.id}（${p.photos} 張）` : `${esc(p.sku)}　${esc(p.name)}`}</option>`).join('')}</select></label><div id="existingPhotos" class="photo-gallery"><p class="muted">選擇產品後載入照片。</p></div><hr><label class="field">選取照片（可多選，JPG／PNG／WebP；HEIC 視裝置支援）<input id="photoFiles" type="file" accept="image/*" multiple></label><div id="photoList" class="photo-list">尚未選擇照片</div><div class="progress-track"><div id="photoProgress" class="progress-fill"></div></div><p id="photoStatus" class="muted">${clearance?'每批最多 20 張展示照片。':'每款產品最多 5 張展示照片。'}免費測試版會將照片壓縮成 WebP 或 JPEG 並移除 EXIF；私有保存的是壓縮後的版本，不是手機裡的原始檔，請自行保留原始照片。</p><div class="modal-actions"><button id="photoUpload" class="primary" disabled>上傳並公開</button></div></section>`;
+  content.innerHTML=(clearance?intro('特價專區','每批最多 20 張，所有批次會顯示在同一頁。','<button class="primary" id="newSaleBatch">新增一批照片</button>'):intro('照片管理','可多選上傳、查看現有照片、調整順序及刪除。第一張照片會作為封面。',''))+`<section class="panel"><label class="field">${clearance?"選擇批次":"選擇產品"}<select id="photoProduct"><option value="">${clearance?"請新增或選擇批次":"請選擇產品"}</option>${photoProducts.map(p=>`<option value="${p.id}">${clearance ? `批次 ${p.id}（${p.photos} 張）` : `${esc(p.sku)}　${esc(p.name)}`}</option>`).join('')}</select></label><div id="existingPhotos" class="photo-gallery"><p class="muted">選擇產品後載入照片。</p></div><hr><label class="field">選取照片（可多選，JPG／PNG／WebP；HEIC 視裝置支援）<input id="photoFiles" type="file" accept="image/*" multiple></label><div class="modal-actions"><button id="googlePhotos" type="button" disabled>從 Google 相簿選取</button><a id="googlePhotosOpen" target="_blank" rel="noopener noreferrer" hidden>開啟 Google 相簿</a><button id="googlePhotosRead" type="button" hidden>讀取已選照片</button></div><p id="googlePhotosStatus" class="muted" role="status"></p><div id="photoList" class="photo-list">尚未選擇照片</div><div class="progress-track"><div id="photoProgress" class="progress-fill"></div></div><p id="photoStatus" class="muted">${clearance?'每批最多 20 張展示照片。':'每款產品最多 5 張展示照片。'}免費測試版會將照片壓縮成 WebP 或 JPEG 並移除 EXIF；私有保存的是壓縮後的版本，不是手機裡的原始檔，請自行保留原始照片。</p><div class="modal-actions"><button id="photoUpload" class="primary" disabled>上傳並公開</button></div></section>`;
   content.insertAdjacentHTML('beforeend', `<section class="panel" style="margin-top:15px"><h3>批次縮圖</h3><p>將已存的原圖和展示照縮到寬 480 像素。先檢查，再下載可還原的備份。</p><div class="modal-actions"><button id="resizePrepare">檢查可縮照片</button><button id="resizeBackup" disabled>下載還原備份</button><button id="resizeApply" class="primary" disabled>套用批次縮圖</button></div><p id="resizeStatus" class="muted" role="status"></p><label class="field">選擇縮圖還原備份<input id="resizeRestoreFile" type="file" accept=".json,application/json"></label><button id="resizeRestore">還原照片</button></section>`);
   setupBatchResize();
   let chosen=[],currentImages=[],publishPending=false,galleryRequestId=0,galleryMutationPending=false,photoBatchPending=false;const uploadTokens=new WeakMap();const select=$('#photoProduct');
@@ -67,7 +175,7 @@
    return true;
   }catch(e){if(select.value===pid&&requestId===galleryRequestId)$('#existingPhotos').innerHTML=`<p class="error">照片清單載入失敗：${esc(e.message)}</p>`;if(requestId===galleryRequestId)throw e;return false}}
   select.addEventListener('change',()=>{currentImages=[];publishPending=false;$('#existingPhotos').innerHTML='<p class="muted">正在載入這款商品的照片…</p>';chosen=[];$('#photoFiles').value='';$('#photoList').textContent='尚未選擇照片';$('#photoUpload').textContent='上傳並公開';$('#photoUpload').disabled=true;$('#photoProgress').style.width='0%';$('#photoStatus').textContent='請選擇照片後上傳。';refreshImages().catch(e=>notify('無法載入照片清單：'+e.message))});
-  $('#photoFiles').addEventListener('change',e=>{chosen=[...(e.target.files||[])];if(clearance&&chosen.length>photoLimit){chosen=[];e.target.value='';$('#photoStatus').textContent='每批最多 20 張，請重新選取。';}$('#photoList').innerHTML=chosen.length?chosen.map(f=>`<div class="photo-file"><span>▣</span><div><b>${esc(f.name)}</b><small>${(f.size/1024).toFixed(0)} KB</small></div></div>`).join(''):'尚未選擇照片';if(clearance&&chosen.length){
+  function showChosen(files){chosen=files;if(clearance&&chosen.length>photoLimit){chosen=[];$('#photoFiles').value='';$('#photoStatus').textContent='每批最多 20 張，請重新選取。';}$('#photoList').innerHTML=chosen.length?chosen.map(f=>`<div class="photo-file"><span>▣</span><div><b>${esc(f.name)}</b><small>${(f.size/1024).toFixed(0)} KB</small></div></div>`).join(''):'尚未選擇照片';if(clearance&&chosen.length){
     const previews=document.createElement('div');
     previews.className='photo-gallery-grid';
     for(const file of chosen){
@@ -80,9 +188,11 @@
     }
     $('#photoList').prepend(previews);
    }
-   $('#photoUpload').disabled=(!chosen.length&&!publishPending)||!select.value;$('#photoUpload').textContent=chosen.length?'上傳並公開':(publishPending?'重試公開':'上傳並公開')});
+   $('#photoUpload').disabled=(!chosen.length&&!publishPending)||!select.value;$('#photoUpload').textContent=chosen.length?'上傳並公開':(publishPending?'重試公開':'上傳並公開');}
+  $('#photoFiles').addEventListener('change',e=>showChosen([...(e.target.files||[])]));
+  setupGooglePhotos(select,photoLimit,()=>currentImages.length+chosen.length,files=>showChosen([...chosen,...files]));
   $('#photoUpload').addEventListener('click',async()=>{
-   const pid=select.value,btn=$('#photoUpload');if(!pid||(!chosen.length&&!publishPending)||btn.disabled||galleryMutationPending||photoBatchPending)return;photoBatchPending=uploadingPhotos=true;btn.disabled=true;select.disabled=true;$('#photoFiles').disabled=true;try{const fresh=await refreshImages();if(fresh!==true){notify('照片清單已更新，請重新確認後再上傳');btn.disabled=false;select.disabled=false;$('#photoFiles').disabled=false;photoBatchPending=uploadingPhotos=false;return}}catch(e){notify('無法確認目前照片數量，請稍後重試：'+e.message);btn.disabled=false;select.disabled=false;$('#photoFiles').disabled=false;photoBatchPending=uploadingPhotos=false;return}if(select.value!==pid){notify('商品已變更，請重新確認照片');btn.disabled=!chosen.length&&!publishPending;select.disabled=false;$('#photoFiles').disabled=false;photoBatchPending=uploadingPhotos=false;return}if(currentImages.length+chosen.filter(file=>!uploadTokens.has(file)).length>photoLimit){notify(`這款商品已有 ${currentImages.length} 張照片，最多只能再上傳 ${Math.max(0,photoLimit-currentImages.length)} 張`);btn.disabled=false;select.disabled=false;$('#photoFiles').disabled=false;photoBatchPending=uploadingPhotos=false;return}
+   const pid=select.value,btn=$('#photoUpload');if(!pid||(!chosen.length&&!publishPending)||btn.disabled||galleryMutationPending||photoBatchPending||uploadingPhotos)return;photoBatchPending=uploadingPhotos=true;btn.disabled=true;select.disabled=true;$('#photoFiles').disabled=true;try{const fresh=await refreshImages();if(fresh!==true){notify('照片清單已更新，請重新確認後再上傳');btn.disabled=false;select.disabled=false;$('#photoFiles').disabled=false;photoBatchPending=uploadingPhotos=false;return}}catch(e){notify('無法確認目前照片數量，請稍後重試：'+e.message);btn.disabled=false;select.disabled=false;$('#photoFiles').disabled=false;photoBatchPending=uploadingPhotos=false;return}if(select.value!==pid){notify('商品已變更，請重新確認照片');btn.disabled=!chosen.length&&!publishPending;select.disabled=false;$('#photoFiles').disabled=false;photoBatchPending=uploadingPhotos=false;return}if(currentImages.length+chosen.filter(file=>!uploadTokens.has(file)).length>photoLimit){notify(`這款商品已有 ${currentImages.length} 張照片，最多只能再上傳 ${Math.max(0,photoLimit-currentImages.length)} 張`);btn.disabled=false;select.disabled=false;$('#photoFiles').disabled=false;photoBatchPending=uploadingPhotos=false;return}
    try{
    const batch=[...chosen],failed=[],errors=new Map();$('#photoProgress').style.width='0%';
    for(let i=0;i<batch.length;i++){
