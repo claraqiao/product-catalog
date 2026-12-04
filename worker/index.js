@@ -171,8 +171,8 @@ async function publishProduct(env,id,archive){
  const statements=[
   db.prepare(`INSERT INTO published_catalog(id,revision,payload_json,created_at)
    SELECT 1,?,?,CURRENT_TIMESTAMP
-   WHERE (SELECT revision FROM published_catalog WHERE id=1) IS ?
-   ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,payload_json=excluded.payload_json,created_at=CURRENT_TIMESTAMP`).bind(revision,payload,previous?.revision??null),
+   WHERE (SELECT revision FROM published_catalog WHERE id=1) IS ? AND EXISTS(SELECT 1 FROM products WHERE id=? AND sku=?)
+   ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,payload_json=excluded.payload_json,created_at=CURRENT_TIMESTAMP`).bind(revision,payload,previous?.revision??null,id,product.sku),
   db.prepare(`UPDATE products SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND ${published}`).bind(archive?'archived':'active',id,revision),
   db.prepare(`DELETE FROM published_media WHERE ${published}`).bind(revision),
   ...['display_key','thumb_key'].map(field=>db.prepare(`INSERT OR IGNORE INTO published_media(image_key)
@@ -409,6 +409,29 @@ export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAG
   }
   const productMatch=path.match(/^\/api\/admin\/products\/(\d+)$/);
   const creating=path==='/api/admin/products'&&method==='POST';
+  if(productMatch&&method==='DELETE'){
+   if(!await requireAdmin(request,env))return fail('Unauthorized',401);
+   const input=await body(request);
+   if(input?.confirm!==true)return fail('請確認永久刪除');
+   const id=Number(productMatch[1]);
+   const db=env.DB;
+   const product=await db.prepare('SELECT sku FROM products WHERE id=?').bind(id).first();
+   if(!product)return fail('找不到產品',404);
+   const [deleted]=await db.batch([
+    db.prepare(`DELETE FROM products WHERE id=? AND sku=? AND status='archived'
+      AND NOT EXISTS(
+       SELECT 1 FROM published_catalog AS c,json_each(c.payload_json,'$.products') AS p
+       WHERE c.id=1 AND json_extract(p.value,'$.sku')=products.sku
+      )`).bind(id,product.sku),
+    db.prepare(`DELETE FROM app_settings WHERE key IN (?,?)
+     AND NOT EXISTS(SELECT 1 FROM products WHERE id=?)`).bind('product_price:'+id,'stats:favorite:'+product.sku,id),
+    db.prepare(`INSERT INTO audit_log(action,entity_type,entity_id,details)
+     SELECT 'delete_product','product',?,'永久刪除已下架產品'
+     WHERE NOT EXISTS(SELECT 1 FROM products WHERE id=?)`).bind(String(id),id)
+   ]);
+   if(!deleted.meta.changes)return fail('商品必須先完成下架，才能永久刪除',409);
+   return json({ok:true});
+  }
   if(creating||(productMatch&&method==='PUT')){
    if(!await requireAdmin(request,env))return fail('Unauthorized',401);
    const b=await body(request),id=creating?null:Number(productMatch[1]);
