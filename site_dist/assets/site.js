@@ -72,7 +72,6 @@
   }
  }catch{/* Site stays readable if settings are temporarily unavailable. */}
  try{const r=await fetch('/catalog/products.json',{cache:'no-cache'});if(!r.ok)throw Error('catalog');const data=await r.json();if(!Array.isArray(data))throw Error('invalid catalog');products=data.filter(p=>p&&Boolean(p.clearance)===clearance&&typeof p.sku==='string'&&typeof p.name==='string').map(p=>({...p,images:Array.isArray(p.images)?p.images.filter(im=>im&&typeof (im.src||im.display||im.thumb)==='string'):[]}));}catch(e){count.textContent='產品資料暫時無法載入，請檢查網路後重試。';retry.hidden=false;return;}
- if(clearance)for(const product of products)product.images.sort(clearanceOrder);
  [...new Set(products.map(p=>p.category).filter(Boolean))].sort().forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v;cat.append(o)});
  const shortcuts=document.querySelector('#category-shortcuts');
  const categoryValues=[...cat.options].map(o=>o.value);
@@ -192,5 +191,6 @@
  }
  if(!clearance)sort.value='name';
  if(typeof savedBrowse.category==='string'&&[...cat.options].some(o=>o.value===savedBrowse.category))cat.value=savedBrowse.category;
+ if(clearance)for(const product of products)product.images.sort(clearanceOrder);
  filter();if(!clearance)syncProductLink();
 })();
