@@ -213,3 +213,5 @@
     height: 89px;
   }
 }
+
+.tools [data-season][aria-pressed="true"] { background: #e7d9f6; border-color: var(--brand); font-weight: 700; }
