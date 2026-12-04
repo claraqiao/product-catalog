@@ -321,6 +321,72 @@ export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAG
    return json({checked:batch.length,verified,total:Number(total?.count||0),mismatches,hasMore:results.length>20,nextCursor:batch.at(-1)?.object_key||cursor,note:'逐批核對照片內容，不會刪除原檔；必須檢查全部批次才能確認完整'});
   }
   if(path==='/api/admin/bootstrap'&&method==='GET'){const s=await getSession(request,env);if(!s)return fail('Unauthorized',401);return json(await bootstrap(env));}
+  if(path==='/api/admin/google-photos/config'&&method==='GET'){
+   if(!await requireAdmin(request,env))return fail('Unauthorized',401);
+   const clientId=String(env.GOOGLE_PHOTOS_CLIENT_ID||'').trim();
+   return json({clientId:/^[A-Za-z0-9-]+\.apps\.googleusercontent\.com$/.test(clientId)?clientId:''});
+  }
+  if(path==='/api/admin/google-photos/picker'&&method==='POST'){
+   if(!await requireAdmin(request,env))return fail('Unauthorized',401);
+   if(!env.GOOGLE_PHOTOS_CLIENT_ID)return fail('Google 相簿尚未設定',503);
+   const token=request.headers.get('X-Google-Photos-Token')||'';
+   if(!/^[A-Za-z0-9._~-]{20,4096}$/.test(token))return fail('請重新連接 Google 相簿',400);
+   const input=await body(request);
+   const headers={Authorization:'Bearer '+token};
+   const root='https://photospicker.googleapis.com/v1';
+   const call=(url,options={})=>fetch(url,{...options,headers:{...headers,...options.headers},redirect:'error',signal:AbortSignal.timeout(15000)});
+   const read=async response=>{
+    if(!response.ok)throw Error(response.status===401||response.status===403?'Google 相簿授權未完成或已失效，請重新連接。':'Google 相簿暫時無法讀取（'+response.status+'）。');
+    return response.json();
+   };
+   try{
+    if(input?.action==='create'&&[5,20].includes(input.limit)){
+     const data=await read(await call(root+'/sessions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pickingConfig:{maxItemCount:String(input.limit)}})}));
+     const picker=new URL(data.pickerUri);
+     if(picker.origin!=='https://photos.google.com'||picker.username||picker.password)return fail('無法開啟 Google 相簿',502);
+     return json({id:data.id,pickerUri:picker.href.replace(/\/$/,'')+'/autoclose'});
+    }
+    if(input?.action==='image'){
+     const media=new URL(input.baseUrl);
+     if(media.protocol!=='https:'||!/^lh[0-9]+\.googleusercontent\.com$/.test(media.hostname)||media.username||media.password||media.port||media.search||media.hash)return fail('Google 照片網址不正確');
+     const result=await call(media.href+'=w1600-h1600');
+     if(!result.ok)return fail('無法下載選取的 Google 照片',502);
+     const type=(result.headers.get('Content-Type')||'').split(';')[0].trim().toLowerCase();
+     if(!['image/jpeg','image/png','image/webp'].includes(type))return fail('請選取 Google 相簿中的照片');
+     const maxBytes=15*1024*1024;
+     if(!result.body||Number(result.headers.get('Content-Length')||0)>maxBytes)return fail('Google 照片檔案過大',413);
+     const reader=result.body.getReader();
+     const chunks=[];
+     let size=0;
+     while(true){
+      const {value,done}=await reader.read();
+      if(done)break;
+      size+=value.byteLength;
+      if(size>maxBytes){await reader.cancel();return fail('Google 照片檔案過大',413);}
+      chunks.push(value);
+     }
+     return new Response(new Blob(chunks,{type}),{headers:{'Content-Type':type,'Cache-Control':'private, no-store'}});
+    }
+    const id=input?.id;
+    if(typeof id!=='string'||!id||id.length>512)return fail('Google 選取工作階段不正確');
+    const sessionUrl=root+'/sessions/'+encodeURIComponent(id);
+    if(input.action==='close'){
+     const response=await call(sessionUrl,{method:'DELETE'});
+     return response.ok||response.status===404?json({ok:true}):fail('無法關閉 Google 選取工作階段',502);
+    }
+    if(input.action!=='read')return fail('不支援的 Google 相簿操作');
+    const session=await read(await call(sessionUrl));
+    if(!session.mediaItemsSet)return json({ready:false});
+    const items=new URL(root+'/mediaItems');
+    items.searchParams.set('sessionId',id);
+    items.searchParams.set('pageSize','50');
+    const data=await read(await call(items.href));
+    const selected=data.mediaItems||[];
+    if(data.nextPageToken||selected.length>20)return fail('每次最多讀取 20 張照片');
+    return json({ready:true,skipped:selected.filter(item=>item.type!=='PHOTO').length,
+     photos:selected.filter(item=>item.type==='PHOTO').map(({mediaFile})=>({baseUrl:mediaFile.baseUrl,name:mediaFile.filename}))});
+   }catch(e){return fail(e.name==='TimeoutError'?'Google 相簿連線逾時，請重試。':e.message,502);}
+  }
   if(path==='/api/admin/clearance/batches'&&method==='POST'){
    if(!await requireAdmin(request,env))return fail('Unauthorized',401);
    const input=await body(request);
