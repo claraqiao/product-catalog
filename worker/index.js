@@ -617,7 +617,10 @@ export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAG
    const photoLimit=clearance?20:5;
    const filename=String(fd.get('sourceFilename')||'').slice(0,255).normalize('NFKC');
    const match=clearance?filename.match(/(?:^|[^0-9])([0-9]{3})[-_–— ]*([0-9]{4})(?![0-9])/):null;
-   const altText=match?'特價照片 '+match[1]+'-'+match[2]:'';
+   const stem=filename.replace(/\.[^.]+$/,'');
+   const plainNumber=clearance&&/^[0-9]+$/.test(stem)?stem:'';
+   const number=plainNumber||(match?match[1]+'-'+match[2]:'');
+   const altText=number?'特價照片 '+number:'';
    const count=await env.DB.prepare('SELECT COUNT(*) AS n FROM product_images WHERE product_id=?').bind(pid).first();if((count?.n||0)>=photoLimit)return fail('這批最多 '+photoLimit+' 張展示照片，請先移除舊照片',409);
    if(!['image/jpeg','image/png','image/webp'].includes(o.type)||!['image/webp','image/jpeg'].includes(d.type)||!['image/webp','image/jpeg'].includes(t.type))return fail('僅支援 JPG、PNG、WebP，展示圖必須為 WebP 或 JPEG');
    if(!o.size||!d.size||!t.size)return fail('照片檔案不可為空白',400);if(o.size+d.size+t.size>3*1024*1024)return fail('免費測試版單次照片總量不可超過 3 MiB',413);if(o.size>512*1024||d.size>512*1024||t.size>512*1024)return fail('免費測試版每張原圖、展示圖及縮圖都不可超過 512 KiB，請先壓縮照片',413);
