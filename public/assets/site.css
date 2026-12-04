@@ -148,12 +148,9 @@
   overflow: hidden;
 }
 .brand-wordmark-image img {
-  position: absolute;
-  width: 206.43%;
-  max-width: none;
+  display: block;
+  width: 100%;
   height: auto;
-  left: -51.2%;
-  top: -12.4%;
 }
 .brand-wordmark-name {
   font-family: "DFWaWaTC-W5", "Wawati TC", "BiauKai", "PingFang TC", sans-serif;
@@ -202,16 +199,28 @@
   top: 2px;
   width: min(calc(100% - 330px), 365px);
   height: calc(100% - 4px);
-  background: radial-gradient(ellipse, #fff 0 17%, #e7d6ff80 31%, transparent 69%) 25% 28% / 24px 24px no-repeat,
-    radial-gradient(ellipse, #fff 0 17%, #e7d6ff80 31%, transparent 69%) 56% 71% / 31px 31px no-repeat,
-    radial-gradient(ellipse, #fff 0 17%, #e7d6ff80 31%, transparent 69%) 89% 32% / 20px 20px no-repeat;
+  --diamond-star: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 60'%3E%3Cpath fill='%23966cc6' opacity='.45' d='M30 0 34 25 51 9 36 27 60 30 36 34 51 51 34 36 30 60 26 36 9 51 24 34 0 30 24 26 9 9 26 24Z'/%3E%3Cpath fill='%23fff' d='M30 1 33 26 48 12 35 28 59 30 35 32 48 48 32 35 30 59 27 35 12 48 25 32 1 30 25 27 12 12 27 25Z'/%3E%3Cpath fill='%23f2ddff' d='m30 23 7 7-7 7-7-7Z'/%3E%3Cpath fill='%23fff' d='m30 25 5 5-5 5-5-5Z'/%3E%3C/svg%3E");
+  background-image: var(--diamond-star), var(--diamond-star), var(--diamond-star);
+  background-position: 25% 39%, 59% 65%, 84% 37%;
+  background-size: 10px 10px, 12px 12px, 8px 8px;
+  background-repeat: no-repeat;
+  filter: drop-shadow(0 0 4px #ffffffd9) drop-shadow(0 0 6px #c3a5f5c9);
 }
 .intro::after {
-  --diamond-star: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 60'%3E%3Cpath fill='%23966cc6' opacity='.45' d='M30 0 34 25 51 9 36 27 60 30 36 34 51 51 34 36 30 60 26 36 9 51 24 34 0 30 24 26 9 9 26 24Z'/%3E%3Cpath fill='%23fff' d='M30 1 33 26 48 12 35 28 59 30 35 32 48 48 32 35 30 59 27 35 12 48 25 32 1 30 25 27 12 12 27 25Z'/%3E%3Cpath fill='%23f2ddff' d='m30 23 7 7-7 7-7-7Z'/%3E%3Cpath fill='%23fff' d='m30 25 5 5-5 5-5-5Z'/%3E%3C/svg%3E");
-  background-image: var(--diamond-star), var(--diamond-star), var(--diamond-star), var(--butterfly-art);
-  background-position: 25% 28%, 56% 71%, 89% 32%, right center;
-  background-size: 24px 24px, 31px 31px, 20px 20px, contain;
-  background-repeat: no-repeat;
+  background: var(--butterfly-art) right center / contain no-repeat;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .intro::before {
+    animation: butterfly-sparkle 5.8s ease-in-out infinite;
+  }
+}
+@keyframes butterfly-sparkle {
+  0%, 100% { background-size: 6px 6px, 9px 9px, 6px 6px; }
+  16% { background-size: 28px 28px, 7px 7px, 5px 5px; }
+  33% { background-size: 7px 7px, 10px 10px, 8px 8px; }
+  48% { background-size: 6px 6px, 32px 32px, 8px 8px; }
+  66% { background-size: 8px 8px, 8px 8px, 6px 6px; }
+  82% { background-size: 6px 6px, 7px 7px, 26px 26px; }
 }
 @media (max-width: 600px) {
   .intro::before {
