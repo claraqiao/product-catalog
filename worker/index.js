@@ -321,14 +321,15 @@ export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAG
    return json({checked:batch.length,verified,total:Number(total?.count||0),mismatches,hasMore:results.length>20,nextCursor:batch.at(-1)?.object_key||cursor,note:'逐批核對照片內容，不會刪除原檔；必須檢查全部批次才能確認完整'});
   }
   if(path==='/api/admin/bootstrap'&&method==='GET'){const s=await getSession(request,env);if(!s)return fail('Unauthorized',401);return json(await bootstrap(env));}
+  const googlePhotosClientId=env.GOOGLE_PHOTOS_CLIENT_ID||'148175744493-bc74799o87fg69p8frvmfrcd5r7fspb7.apps.googleusercontent.com';
   if(path==='/api/admin/google-photos/config'&&method==='GET'){
    if(!await requireAdmin(request,env))return fail('Unauthorized',401);
-   const clientId=String(env.GOOGLE_PHOTOS_CLIENT_ID||'').trim();
+   const clientId=String(googlePhotosClientId).trim();
    return json({clientId:/^[A-Za-z0-9-]+\.apps\.googleusercontent\.com$/.test(clientId)?clientId:''});
   }
   if(path==='/api/admin/google-photos/picker'&&method==='POST'){
    if(!await requireAdmin(request,env))return fail('Unauthorized',401);
-   if(!env.GOOGLE_PHOTOS_CLIENT_ID)return fail('Google 相簿尚未設定',503);
+   if(!googlePhotosClientId)return fail('Google 相簿尚未設定',503);
    const token=request.headers.get('X-Google-Photos-Token')||'';
    if(!/^[A-Za-z0-9._~-]{20,4096}$/.test(token))return fail('請重新連接 Google 相簿',400);
    const input=await body(request);
