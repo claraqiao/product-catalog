@@ -221,7 +221,7 @@
      if(f.size===0)throw Error('照片檔案是空的，請重新選擇');if(f.size>15*1024*1024)throw Error('原圖不可超過 15 MiB');
      const decoded=await decodePhoto(f);let display,thumb;try{display=await trialBlob(decoded.image,1600,.80);thumb=await trialBlob(decoded.image,480,.76);}finally{decoded.cleanup();}
      let token=uploadTokens.get(f);if(!token){token=crypto.randomUUID();uploadTokens.set(f,token)}
-     const fd=new FormData();fd.append('productId',pid);fd.append('uploadToken',token);fd.append('original',display,`trial-${i}.${display.type==='image/jpeg'?'jpg':'webp'}`);fd.append('display',display);fd.append('thumb',thumb);
+     const fd=new FormData();fd.append('productId',pid);fd.append('uploadToken',token);if(clearance)fd.append('sourceFilename',f.name);fd.append('original',display,`trial-${i}.${display.type==='image/jpeg'?'jpg':'webp'}`);fd.append('display',display);fd.append('thumb',thumb);
      await xhrUpload('/api/admin/photos/upload',fd,p=>{const pct=Math.round(((i+p)/batch.length)*100);$('#photoProgress').style.width=pct+'%';$('#photoStatus').textContent=`照片上傳中：${i+1}／${batch.length}（${Math.round(p*100)}%）`});
      uploadTokens.delete(f);
     }catch(e){failed.push(f);errors.set(f,e.message);$('#photoStatus').textContent=`${f.name} 上傳失敗：${e.message}；將保留這張供重試。`}
