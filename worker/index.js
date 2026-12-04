@@ -616,6 +616,36 @@ export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAG
   const originalMatch=path.match(/^\/api\/admin\/images\/(\d+)\/original$/);if(originalMatch&&method==='GET'){if(!await requireAdmin(request,env))return fail('Unauthorized',401);const row=await env.DB.prepare('SELECT original_key FROM product_images WHERE id=?').bind(Number(originalMatch[1])).first();if(!row)return fail('找不到原始照片',404);const obj=await env.IMAGES.get(row.original_key);if(!obj)return fail('原始照片不存在',404);return new Response(obj.body,{headers:{'content-type':obj.httpMetadata?.contentType||'application/octet-stream','cache-control':'private, no-store','content-disposition':'attachment'}})}
   const mediaMatch=path.match(/^\/media\/(public\/(?:display|thumb)\/[A-Za-z0-9/_-]+\.(?:webp|jpg))$/);if(mediaMatch&&method==='GET'){const key=mediaMatch[1];const row=await env.DB.prepare(`SELECT image_key FROM published_media WHERE image_key=? LIMIT 1`).bind(key).first();if(!row)return new Response('Not found',{status:404});const obj=await env.IMAGES.get(key);if(!obj)return new Response('Not found',{status:404});return new Response(obj.body,{headers:{'content-type':photoContentType(key),'cache-control':'public, no-cache','etag':obj.httpEtag||''}})}
   if(path==='/api/admin/categories'&&method==='POST'){if(!await requireAdmin(request,env))return fail('Unauthorized',401);const b=await body(request),name=b?.name?.trim();if(!name)return fail('分類名稱必填');try{await env.DB.prepare('INSERT INTO categories(name) VALUES(?)').bind(name).run();return json({ok:true},201)}catch{return fail('分類名稱已存在',409)}}
+  if(path==='/catalog/statistics'&&method==='POST'){
+   if(request.headers.get('Origin')!==url.origin)return fail('來源驗證失敗',403);
+   const event=await body(request);
+   if(event?.type==='view'&&['catalog','sale'].includes(event.page)){
+    const day=new Date(Date.now()+8*60*60*1000).toISOString().slice(0,10);
+    await env.DB.prepare(`INSERT INTO app_settings(key,value) VALUES(?,'1')
+     ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1`).bind('stats:view:'+day+':'+event.page).run();
+   }else if(event?.type==='favorite'&&typeof event.sku==='string'&&event.sku.length>0&&event.sku.length<=200){
+    await env.DB.prepare(`INSERT INTO app_settings(key,value)
+     SELECT ?,'1' FROM published_catalog WHERE id=1 AND EXISTS(
+      SELECT 1 FROM json_each(payload_json,'$.products') WHERE json_extract(value,'$.sku')=?
+     ) ON CONFLICT(key) DO UPDATE SET value=CAST(value AS INTEGER)+1`).bind('stats:favorite:'+event.sku,event.sku).run();
+   }else return fail('統計事件格式不正確');
+   return new Response(null,{status:204,headers:{'cache-control':'no-store'}});
+  }
+  if(path==='/api/admin/statistics'&&method==='GET'){
+   if(!await requireAdmin(request,env))return fail('Unauthorized',401);
+   const now=Date.now()+8*60*60*1000;
+   const days=Array.from({length:7},(_,i)=>new Date(now-i*86400000).toISOString().slice(0,10));
+   const [views,favorites]=await Promise.all([
+    env.DB.prepare("SELECT key,value FROM app_settings WHERE key>=? AND key<?")
+     .bind('stats:view:'+days[6],'stats:view:'+days[0]+';').all(),
+    env.DB.prepare(`SELECT p.sku,p.name,CAST(s.value AS INTEGER) AS count FROM products p
+     JOIN app_settings s ON s.key='stats:favorite:'||p.sku
+     ORDER BY count DESC,p.sku LIMIT 20`).all()
+   ]);
+   const counts=new Map((views.results||[]).map(row=>[row.key,Number(row.value)||0]));
+   return json({days:days.map(day=>({day,catalog:counts.get('stats:view:'+day+':catalog')||0,sale:counts.get('stats:view:'+day+':sale')||0})),favorites:favorites.results||[]},200,{'cache-control':'private, no-store'});
+  }
+
   if(path==='/catalog/settings.json'&&method==='GET'){const row=await env.DB.prepare('SELECT payload_json FROM published_catalog WHERE id=1').first();let settings={};try{settings=JSON.parse(row?.payload_json||'{}').settings||{}}catch{}const safe={};for(const k of ['site_name','site_description','brand_color','contact_text','contact_url','logo_url','noindex'])if(typeof settings[k]==='string')safe[k]=settings[k];return json(safe,200,{'cache-control':'public, max-age=60','x-robots-tag':'noindex'});}
   if(path==='/catalog/products.json'&&method==='GET'){const row=await env.DB.prepare('SELECT payload_json FROM published_catalog WHERE id=1').first();let products=[];try{products=JSON.parse(row?.payload_json||'{"products":[]}').products||[]}catch{}products=products.map(p=>({sku:p.sku,name:p.name,clearance:isClearanceSku(p.sku),series:p.series,season:productSeason(p),keywords:p.keywords,price:p.price,category:p.category,specification:p.specification,images:(p.images||[]).map(im=>({src:im.src,thumb:im.thumb,alt:im.alt}))}));return json(products,200,{'cache-control':'public, max-age=60','x-robots-tag':'noindex'});}
   if(path.startsWith('/api/admin/'))return fail('Not found',404);
