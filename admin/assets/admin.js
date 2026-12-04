@@ -9,10 +9,10 @@
  function showApp(){loginView.hidden=true;appView.hidden=false}
  let loginInFlight=false;
  $('#loginForm').addEventListener('submit',async e=>{e.preventDefault();if(loginInFlight)return;loginInFlight=true;const submit=$('#loginForm').querySelector('[type="submit"]');if(submit)submit.disabled=true;$('#loginError').textContent='';try{await api('/login',{method:'POST',body:JSON.stringify({username:$('#username').value,password:$('#password').value})});$('#password').value='';await load()}catch(err){$('#loginError').textContent=err.message.includes('(429)')?'登入暫時鎖定，請至少等 15 分鐘再試一次；反覆按登入不會加快解除。':err.message.includes('(401)')?'帳號或密碼未通過雲端驗證。若帳號為 admin 且密碼確定無誤，請停止重試，檢查 Cloudflare 的 ADMIN_PASSWORD_HASH 是否已儲存並部署；單純修改 GitHub 程式不會更改這項密碼設定。':err.message}finally{loginInFlight=false;if(submit)submit.disabled=false}});
- $('#logoutBtn').addEventListener('click',async()=>{try{await api('/logout',{method:'POST',body:'{}'})}catch{}showLogin()});
+ $('#logoutBtn').addEventListener('click',async()=>{googlePhotosAccess=null;try{await api('/logout',{method:'POST',body:'{}'})}catch{}showLogin()});
  $('#menuBtn').addEventListener('click',()=>$('.sidebar').classList.toggle('open'));
  $('#mainNav').addEventListener('click',e=>{const b=e.target.closest('[data-page]');if(!b)return;if(uploadingPhotos){notify('照片上傳中，請等候完成');return;}page=b.dataset.page;document.querySelectorAll('.nav-item').forEach(x=>x.classList.toggle('active',x===b));$('.sidebar').classList.remove('open');render()});
- let googleIdentity;
+ let googleIdentity, googlePhotosAccess=null;
  function loadGoogleIdentity(){
   if(window.google?.accounts?.oauth2)return Promise.resolve();
   googleIdentity ||= new Promise((resolve,reject)=>{
@@ -50,30 +50,47 @@
     client_id:clientId,
     scope:'https://www.googleapis.com/auth/photospicker.mediaitems.readonly',
     error_callback:()=>{if(start.isConnected){start.disabled=false;status.textContent='Google 登入視窗未完成，請重試。';}},
-    callback:async result=>{
-     if(!start.isConnected||target!==select.value)return;
-     try{
-      if(!result.access_token)throw Error('Google 相簿授權未完成。');
-      token=result.access_token;
-      const accessToken=token;
-      const resultSession=await call({action:'create',limit},accessToken);
-      if(!start.isConnected||target!==select.value||token!==accessToken){
-       call({action:'close',id:resultSession.id},accessToken).catch(()=>{});
-       return;
-      }
-      session=resultSession.id;open.href=resultSession.pickerUri;
-      open.hidden=false;read.hidden=false;
-      status.textContent='點「開啟 Google 相簿」挑照片，完成後回來點「讀取已選照片」。';
-     }catch(e){status.textContent=e.message;}
-     finally{if(start.isConnected)start.disabled=false;}
+    callback:result=>{
+     if(!result.access_token){
+      googlePhotosAccess=null;
+      status.textContent='Google 相簿授權未完成。';
+      start.disabled=false;
+      return;
+     }
+     googlePhotosAccess={token:result.access_token,expires:Date.now()+Math.max(0,Number(result.expires_in||0)-30)*1000};
+     openSession(result.access_token);
     }
    });
    start.disabled=false;
   }).catch(e=>{status.textContent=e.message;});
+  async function openSession(accessToken){
+   if(!start.isConnected||target!==select.value)return;
+   token=accessToken;
+   const requestedTarget=target;
+   try{
+    const resultSession=await call({action:'create',limit},accessToken);
+    if(!start.isConnected||requestedTarget!==select.value||token!==accessToken){
+     call({action:'close',id:resultSession.id},accessToken).catch(()=>{});
+     return;
+    }
+    session=resultSession.id;open.href=resultSession.pickerUri;
+    open.hidden=false;read.hidden=false;
+    status.textContent='點「開啟 Google 相簿」挑照片，完成後回來點「讀取已選照片」。';
+   }catch(e){
+    if(googlePhotosAccess?.token===accessToken&&e.message.includes('授權'))googlePhotosAccess=null;
+    status.textContent=e.message;
+   }
+   finally{if(start.isConnected)start.disabled=false;}
+  }
   start.addEventListener('click',()=>{
    if(!select.value){status.textContent='請先選擇商品或新增一批照片。';return;}
    if(uploadingPhotos)return;
    clearSession();target=select.value;start.disabled=true;
+   if(googlePhotosAccess?.expires>Date.now()){
+    status.textContent='正在開啟 Google 相簿…';
+    openSession(googlePhotosAccess.token);
+    return;
+   }
    status.textContent='請在 Google 視窗中授權選取照片。';
    try{auth.requestAccessToken();}
    catch(e){start.disabled=false;status.textContent='無法開啟 Google 登入，請重試。';}
