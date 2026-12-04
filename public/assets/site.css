@@ -41,7 +41,7 @@
 
 /* Clear filters and preserve simple browsing controls on small screens */
 .paging-controls:empty { display: none; }
-.category-shortcuts input {
+.tools #q {
   flex: 0 0 6.25rem;
   width: 6.25rem;
   min-width: 0;
@@ -52,7 +52,7 @@
   border-radius: 9px;
   background: #fff;
 }
-.category-shortcuts input:focus-visible {
+.tools #q:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: -2px;
 }
@@ -112,9 +112,6 @@
   align-items: center;
   gap: 8px;
   margin-top: 14px;
-}
-.tools input {
-  flex: 1 1 16rem;
 }
 .tools input, .tools select, .tools button, #cols {
   min-height: 44px;
