@@ -119,7 +119,8 @@
   ['99860674-b102-4cb6-ab5e-cb9a2ad6eaf2.jpg','313-1207'],
  ]);
  function clearanceOrder(a,b){
-  const number=image=>clearanceNumbers.get((image.src||'').split('/').pop());
+  const number=image=>(image.alt||'').match(/^特價照片 ([0-9]{3}-[0-9]{4})$/)?.[1]
+   || clearanceNumbers.get((image.src||'').split('/').pop());
   return (number(a)||'~').localeCompare(number(b)||'~','en',{numeric:true});
  }
  function renderClearance(append){
