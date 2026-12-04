@@ -102,17 +102,30 @@
 }
 
 .intro .brand-wordmark {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  color: #620d2c;
+}
+.brand-wordmark-image {
   position: relative;
+  display: block;
   flex: none;
-  width: min(218px, 72%);
-  aspect-ratio: 840 / 630;
+  width: clamp(110px, 30vw, 162px);
+  aspect-ratio: 840 / 435;
   overflow: hidden;
 }
-.brand-wordmark img {
+.brand-wordmark-image img {
   position: absolute;
   width: 206.43%;
   max-width: none;
   height: auto;
   left: -51.2%;
-  top: -8.6%;
+  top: -12.4%;
+}
+.brand-wordmark-name {
+  font-family: "Songti TC", "Noto Serif TC", serif;
+  font-size: clamp(23px, 4.7vw, 32px);
+  white-space: nowrap;
 }
