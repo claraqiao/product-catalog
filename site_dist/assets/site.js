@@ -8,7 +8,9 @@
   const link=document.querySelector('#clearance-link');
   link.textContent='返回商品型錄';
   link.href='/';
-  document.querySelector('.tools').hidden=true;
+  const tools=document.querySelector('.tools');
+  tools.before(link);
+  tools.hidden=true;
  }
  const favoriteKey='catalog-favorites-v1';
  function loadFavorites(){try{const v=JSON.parse(localStorage.getItem(favoriteKey)||'[]');return new Set(Array.isArray(v)?v.filter(x=>typeof x==='string').slice(0,2000):[])}catch{return new Set()}}
