@@ -28,11 +28,12 @@
 
  function setupGooglePhotos(select,limit,occupied,onPhotos){
   const start=$('#googlePhotos'),open=$('#googlePhotosOpen'),read=$('#googlePhotosRead'),status=$('#googlePhotosStatus');
-  let auth,token='',session='',target='';
+  let auth,token='',session='',target='',returnWatch;
   const call=(payload,accessToken=token)=>api('/admin/google-photos/picker',{
    method:'POST',headers:{'X-Google-Photos-Token':accessToken},body:JSON.stringify(payload)
   });
   function clearSession(){
+   returnWatch?.abort();
    if(session)call({action:'close',id:session}).catch(()=>{});
    session='';token='';open.hidden=true;read.hidden=true;
   }
@@ -74,8 +75,8 @@
      return;
     }
     session=resultSession.id;open.href=resultSession.pickerUri;
-    open.hidden=false;read.hidden=false;
-    status.textContent='點「開啟 Google 相簿」挑照片，完成後回來點「讀取已選照片」。';
+    open.hidden=false;
+    status.textContent='點「開啟 Google 相簿」挑照片，按「完成」後，後台會自動讀取。';
    }catch(e){
     if(googlePhotosAccess?.token===accessToken&&e.message.includes('授權'))googlePhotosAccess=null;
     status.textContent=e.message;
@@ -95,15 +96,30 @@
    try{auth.requestAccessToken();}
    catch(e){start.disabled=false;status.textContent='無法開啟 Google 登入，請重試。';}
   });
-  read.addEventListener('click',async()=>{
-   if(!session||target!==select.value||uploadingPhotos)return;
+  open.addEventListener('click',()=>{
+   returnWatch?.abort();
+   const watch=new AbortController();
+   returnWatch=watch;
+   const timer=setTimeout(()=>watch.abort(),10*60*1000);
+   watch.signal.addEventListener('abort',()=>clearTimeout(timer),{once:true});
+   const checkReturn=()=>{
+    if(!start.isConnected){watch.abort();return;}
+    if(document.visibilityState==='visible')readSelectedPhotos();
+   };
+   window.addEventListener('focus',checkReturn,{signal:watch.signal});
+   document.addEventListener('visibilitychange',checkReturn,{signal:watch.signal});
+   read.hidden=false;
+  });
+  read.addEventListener('click',readSelectedPhotos);
+  async function readSelectedPhotos(){
+   if(!start.isConnected||!session||target!==select.value||uploadingPhotos)return;
    const id=session,accessToken=token;
    read.disabled=start.disabled=uploadingPhotos=true;
    select.disabled=true;$('#photoFiles').disabled=true;
    try{
     status.textContent='正在讀取 Google 相簿選取結果…';
     const result=await call({action:'read',id},accessToken);
-    if(!result.ready){status.textContent='請先在 Google 相簿按「完成」，再回來讀取。';return;}
+    if(!result.ready){status.textContent='正在等 Google 相簿完成選取。';return;}
     if(result.photos.length+occupied()>limit){
      status.textContent='加入後會超過 '+limit+' 張，請重新選取較少的照片。';
      return;
@@ -134,7 +150,7 @@
     clearSession();
    }catch(e){status.textContent=e.message;}
    finally{read.disabled=start.disabled=uploadingPhotos=false;select.disabled=false;$('#photoFiles').disabled=false;}
-  });
+  }
  }
 
  function esc(s=''){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
