@@ -22,7 +22,7 @@
 }
 .intro #share-catalog {
   position: absolute;
-  right: min(0px, calc((1200px - 100vw) / 2));
+  right: calc(min(0px, (1200px - 100vw) / 2) - 12px + env(safe-area-inset-right, 0px));
   top: 50%;
   transform: translateY(-50%);
   z-index: 2;
