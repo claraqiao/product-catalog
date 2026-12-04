@@ -35,7 +35,6 @@
    const settings=await response.json();
    const title=typeof settings.site_name==='string'?settings.site_name.trim():'';
    if(title){document.title=title;document.querySelector('.brand-wordmark img').alt=title;}
-   if(settings.site_description)document.querySelector('.intro p').textContent=settings.site_description;
    if(typeof settings.logo_url==='string'&&/^https:\/\//i.test(settings.logo_url)){
     const logo=document.createElement('img');logo.src=settings.logo_url;logo.alt=title?title+' 標誌':'網站標誌';logo.className='site-logo';logo.loading='lazy';logo.referrerPolicy='no-referrer';document.querySelector('.brand').prepend(logo);
    }
