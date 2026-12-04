@@ -72,6 +72,7 @@
   }
  }catch{/* Site stays readable if settings are temporarily unavailable. */}
  try{const r=await fetch('/catalog/products.json',{cache:'no-cache'});if(!r.ok)throw Error('catalog');const data=await r.json();if(!Array.isArray(data))throw Error('invalid catalog');products=data.filter(p=>p&&Boolean(p.clearance)===clearance&&typeof p.sku==='string'&&typeof p.name==='string').map(p=>({...p,images:Array.isArray(p.images)?p.images.filter(im=>im&&typeof (im.src||im.display||im.thumb)==='string'):[]}));}catch(e){count.textContent='產品資料暫時無法載入，請檢查網路後重試。';retry.hidden=false;return;}
+ if(clearance)for(const product of products)product.images.sort(clearanceOrder);
  [...new Set(products.map(p=>p.category).filter(Boolean))].sort().forEach(v=>{const o=document.createElement('option');o.value=v;o.textContent=v;cat.append(o)});
  const shortcuts=document.querySelector('#category-shortcuts');
  const categoryValues=[...cat.options].map(o=>o.value);
@@ -94,8 +95,36 @@
    }
    if (details.childElementCount) container.append(details);
  }
+ // Item numbers transcribed from the current clearance photos.
+ const clearanceNumbers = new Map([
+  ['0f31c65b-1413-4954-b5a4-4618b5039f49.jpg','313-1209'],
+  ['84b58f0f-38ff-4e4a-bf49-56388c20f9d2.jpg','323-3098'],
+  ['a0435f83-f744-4210-8730-d1ac71fdb7b9.jpg','313-1204'],
+  ['ade77edd-3fef-4041-a6f0-25354e3f4659.jpg','323-3103'],
+  ['c4bac2c5-600b-429f-ba7d-0eefd9ea401e.jpg','313-1215'],
+  ['721a245c-8c8b-400c-9a72-a476eeadceea.jpg','313-1216'],
+  ['922b2a43-d3ca-4cae-ab20-84ee0c70af1a.jpg','313-1212'],
+  ['6e988bdf-d011-41a3-a5d9-f8c7496de740.jpg','323-6170'],
+  ['1164c3ed-20e3-4408-9f77-1eb87a32c6e5.jpg','313-1202'],
+  ['e498de3f-1dd2-4da9-ab09-c05e43f3cc8d.jpg','313-1208'],
+  ['10dba52d-f9e2-4ee7-a0b0-971f13f3ec5e.jpg','313-1211'],
+  ['2528c79e-6e4c-4c2d-a2cf-eab9ab55b061.jpg','323-3125'],
+  ['6f90a027-eb92-4cde-8b72-d2330e755660.jpg','313-1206'],
+  ['67b96792-756d-4419-8d80-8361ee477952.jpg','313-1210'],
+  ['1fcba648-91cb-4769-a773-d32279e6a968.jpg','313-1201'],
+  ['98bb87a5-ec2f-4bfb-827e-84cbbdfe20ee.jpg','313-1213'],
+  ['97274310-0495-4691-87b1-e174d8b6716d.jpg','313-1214'],
+  ['c8d63b69-4b39-4748-8a0d-73b31eec2c00.jpg','313-1203'],
+  ['8655d88c-9ddb-4f86-b584-81aabe311433.jpg','313-1205'],
+  ['99860674-b102-4cb6-ab5e-cb9a2ad6eaf2.jpg','313-1207'],
+ ]);
+ function clearanceOrder(a,b){
+  const number=image=>clearanceNumbers.get((image.src||'').split('/').pop());
+  return (number(a)||'~').localeCompare(number(b)||'~','en',{numeric:true});
+ }
  function renderClearance(append){
-  const photos=products.flatMap(product=>product.images.map((image,index)=>({product,image,index})));
+  const photos=products.flatMap(product=>product.images.map((image,index)=>({product,image,index})))
+   .sort((a,b)=>clearanceOrder(a.image,b.image));
   const start=append?grid.children.length:0;
   if(!append)grid.replaceChildren();
   count.textContent='特價專區 · 共 '+photos.length+' 張照片';
