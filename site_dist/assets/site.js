@@ -20,7 +20,7 @@
    title.textContent='限量預售';
    const notice=document.createElement('p');
    notice.className='preorder-notice';
-   notice.textContent='預售提醒｜此區款式數量有限。退貨期限過後，恕不接受因個人喜好或與想像不同而退換貨。商品如有瑕疵或寄錯，請聯絡我們處理。';
+   notice.textContent='預售提醒｜此區款式數量有限，請先確認款式、顏色與尺碼，確定喜歡再下單。收到商品如有瑕疵或寄錯，請聯絡我們處理。';
    bar.append(title,notice);
   }else bar.append(count);
   tools.hidden=true;
