@@ -315,7 +315,7 @@
   const digest=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),byte=>byte.toString(16).padStart(2,'0')).join('');
   const toPublicKey=key=>key.startsWith('private/originals/')||key.startsWith('public/display/');
   const backupLimit=24*1024*1024;
-  let changes=[],backupDownloaded=false,scanCursor='',nextScanCursor='';
+  let changes=[],backupDownloaded=false,scanCursor='',nextScanCursor='',completed=0;
   async function run(work){
    const previous=workingButtons.map(button=>button.disabled);
    workingButtons.forEach(button=>button.disabled=true);
@@ -331,7 +331,7 @@
    await api('/admin/photos/resize',{method:'PUT',body:form});
   }
   prepare.onclick=()=>run(async()=>{
-   changes=[];backupDownloaded=false;
+   changes=[];backupDownloaded=false;completed=0;
    const prepared=[];
    let cursor=scanCursor,checked=0,bytes=0;
    nextScanCursor='';
@@ -380,20 +380,28 @@
    status.textContent='已要求下載備份。確認 iPad「檔案」裡看得到備份後，再按套用。';
   };
   apply.onclick=()=>{
-   if(!backupDownloaded||!window.confirm('已確認備份存到「檔案」？確定後會替換型錄照片。'))return;
+   if(!backupDownloaded||(!completed&&!window.confirm('已確認備份存到「檔案」？確定後會替換型錄照片。')))return;
    run(async()=>{
-    let completed=0;
-    for(const {row,smaller} of changes){
-     status.textContent='正在套用 '+completed+'／'+changes.length+' 個檔案…';
-     try{await send(row,row.sha256,smaller,'resize')}
-     catch(error){throw Error('已完成 '+completed+' 個檔案。'+error.message+'。可重試或使用備份還原。')}
+    while(completed<changes.length){
+     const {row,smaller}=changes[completed];
+     status.textContent='正在套用 '+(completed+1)+'／'+changes.length+' 個檔案…';
+     for(let attempt=0;;attempt++){
+      try{await send(row,row.sha256,smaller,'resize');break;}
+      catch(error){
+       const temporary=error instanceof TypeError||/\((?:502|503|504)\)$/.test(error.message);
+       if(!temporary||attempt>=2)throw Error('已完成 '+completed+'／'+changes.length+' 個檔案。'+error.message+'。保留此分頁，再按「套用批次縮圖」即可從中斷處繼續。');
+       status.textContent='已完成 '+completed+'／'+changes.length+' 個檔案，連線暫時中斷，正在重試…';
+       await new Promise(resolve=>setTimeout(resolve,1500*(attempt+1)));
+      }
+     }
      completed++;
     }
-    changes=[];backupDownloaded=false;
+    const total=completed;
+    changes=[];backupDownloaded=false;completed=0;
     scanCursor=nextScanCursor;
     nextScanCursor='';
     prepare.textContent=scanCursor?'檢查下一批':'檢查可縮照片';
-    status.textContent='這批已完成縮圖，共替換 '+completed+' 個檔案。'+(scanCursor?'還有照片待檢查，可按「檢查下一批」。':'');
+    status.textContent='這批已完成縮圖，共替換 '+total+' 個檔案。'+(scanCursor?'還有照片待檢查，可按「檢查下一批」。':'');
    });
   };
   restore.onclick=()=>run(async()=>{
