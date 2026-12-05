@@ -48,6 +48,8 @@ function clearanceFileNumber(value){
 function isClearanceSku(sku){
  return /^SALE-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sku);
 }
+const preorderTag='[[catalog:preorder]]';
+function isPreorder(product){return (product.keywords||'').includes(preorderTag);}
 function productSeason(product) {
  const explicit = (product.keywords || '').match(/\[\[season:(春夏|秋冬)\]\]/)?.[1];
  if(explicit) return explicit;
@@ -55,7 +57,7 @@ function productSeason(product) {
  return legacy || (firstAutumnWinterSkus.has(product.sku) ? '秋冬' : '');
 }
 
-async function bootstrap(env){const [products,categories,pub,images]=await Promise.all([env.DB.prepare(`SELECT p.id,p.sku,p.name,p.series,p.specification,p.keywords,COALESCE(price.value,'') AS price,p.status,p.internal_note,c.name AS category,(SELECT COUNT(*) FROM product_images i WHERE i.product_id=p.id) AS photos FROM products p LEFT JOIN app_settings price ON price.key='product_price:'||p.id LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.updated_at DESC,p.sku LIMIT 2000`).all(),env.DB.prepare('SELECT id,name,parent_id,sort_order FROM categories ORDER BY sort_order,name').all(),env.DB.prepare('SELECT payload_json FROM published_catalog WHERE id=1').first(),env.DB.prepare('SELECT product_id,display_key,thumb_key FROM product_images ORDER BY sort_order').all()]);let published=[];try{published=JSON.parse(pub?.payload_json||'{"products":[]}').products||[]}catch{}const live=new Map(published.map(p=>[p.sku,p])),imageMap=new Map();for(const im of images.results||[]){if(!imageMap.has(im.product_id))imageMap.set(im.product_id,[]);imageMap.get(im.product_id).push([im.display_key,im.thumb_key])}const pendingSkus=[];for(const p of products.results||[]){const old=live.get(p.sku);if(p.status!=='active'&&old){pendingSkus.push(p.sku);continue}if(p.status==='active'){const oldImages=(old?.images||[]).map(x=>[x.display_key,x.thumb_key]);const newImages=imageMap.get(p.id)||[];if(!old||old.name!==p.name||old.series!==(p.series||'')||old.category!==p.category||old.keywords!==(p.keywords||'')||(old.price||'')!==p.price||old.specification!==(p.specification||'')||JSON.stringify(oldImages)!==JSON.stringify(newImages))pendingSkus.push(p.sku)}}for(const sku of live.keys())if(!(products.results||[]).some(p=>p.sku===sku))pendingSkus.push(sku);let liveSettings={};try{liveSettings=JSON.parse(pub?.payload_json||'{}').settings||{}}catch{}const settingsRows=await env.DB.prepare('SELECT key,value FROM app_settings').all();const publicKeys=['site_name','site_description','brand_color','contact_text','contact_url','logo_url','noindex'];const draftSettings=Object.fromEntries((settingsRows.results||[]).filter(x=>publicKeys.includes(x.key)).map(x=>[x.key,x.value]));const settingsPending=publicKeys.some(k=>(draftSettings[k]||'')!==(liveSettings[k]||''));return {products:(products.results||[]).map(p=>({...p,season:productSeason(p)})),categories:categories.results||[],publishedSkus:published.map(p=>p.sku),publishedCount:published.length,pendingCount:pendingSkus.length+(settingsPending?1:0),pendingSkus,settingsPending}}
+async function bootstrap(env){const [products,categories,pub,images]=await Promise.all([env.DB.prepare(`SELECT p.id,p.sku,p.name,p.series,p.specification,p.keywords,COALESCE(price.value,'') AS price,p.status,p.internal_note,c.name AS category,(SELECT COUNT(*) FROM product_images i WHERE i.product_id=p.id) AS photos FROM products p LEFT JOIN app_settings price ON price.key='product_price:'||p.id LEFT JOIN categories c ON c.id=p.category_id ORDER BY p.updated_at DESC,p.sku LIMIT 2000`).all(),env.DB.prepare('SELECT id,name,parent_id,sort_order FROM categories ORDER BY sort_order,name').all(),env.DB.prepare('SELECT payload_json FROM published_catalog WHERE id=1').first(),env.DB.prepare('SELECT product_id,display_key,thumb_key FROM product_images ORDER BY sort_order').all()]);let published=[];try{published=JSON.parse(pub?.payload_json||'{"products":[]}').products||[]}catch{}const live=new Map(published.map(p=>[p.sku,p])),imageMap=new Map();for(const im of images.results||[]){if(!imageMap.has(im.product_id))imageMap.set(im.product_id,[]);imageMap.get(im.product_id).push([im.display_key,im.thumb_key])}const pendingSkus=[];for(const p of products.results||[]){const old=live.get(p.sku);if(p.status!=='active'&&old){pendingSkus.push(p.sku);continue}if(p.status==='active'){const oldImages=(old?.images||[]).map(x=>[x.display_key,x.thumb_key]);const newImages=imageMap.get(p.id)||[];if(!old||old.name!==p.name||old.series!==(p.series||'')||old.category!==p.category||old.keywords!==(p.keywords||'')||(old.price||'')!==p.price||old.specification!==(p.specification||'')||JSON.stringify(oldImages)!==JSON.stringify(newImages))pendingSkus.push(p.sku)}}for(const sku of live.keys())if(!(products.results||[]).some(p=>p.sku===sku))pendingSkus.push(sku);let liveSettings={};try{liveSettings=JSON.parse(pub?.payload_json||'{}').settings||{}}catch{}const settingsRows=await env.DB.prepare('SELECT key,value FROM app_settings').all();const publicKeys=['site_name','site_description','brand_color','contact_text','contact_url','logo_url','noindex'];const draftSettings=Object.fromEntries((settingsRows.results||[]).filter(x=>publicKeys.includes(x.key)).map(x=>[x.key,x.value]));const settingsPending=publicKeys.some(k=>(draftSettings[k]||'')!==(liveSettings[k]||''));return {products:(products.results||[]).map(p=>({...p,season:productSeason(p),preorder:isPreorder(p)})),categories:categories.results||[],publishedSkus:published.map(p=>p.sku),publishedCount:published.length,pendingCount:pendingSkus.length+(settingsPending?1:0),pendingSkus,settingsPending}}
 function bytesToBase64(bytes){let out='';for(let i=0;i<bytes.length;i+=0x8000)out+=String.fromCharCode(...bytes.subarray(i,i+0x8000));return btoa(out)}
 function base64ToBytes(value){const raw=atob(value);const out=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)out[i]=raw.charCodeAt(i);return out}
 async function buildBackup(env){
@@ -449,6 +451,8 @@ export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAG
     if(Number(capacity?.n||0)>=2000)return fail('產品已達 2,000 筆上限，請先整理舊產品',409);
    }
    if(b.season!==undefined&&!['春夏','秋冬'].includes(b.season))return fail('請選擇春夏或秋冬');
+   if(b.preorder!==undefined&&typeof b.preorder!=='boolean')return fail('預售選項格式不正確');
+   const preorder=b.preorder===undefined?null:Number(b.preorder);
    const seasonTag=b.season===undefined?null:`[[season:${b.season}]]`;
    const cat=await env.DB.prepare('SELECT id FROM categories WHERE name=?').bind(b.category||'未分類').first();
    if(!cat)return fail('找不到指定分類');
@@ -457,13 +461,15 @@ export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAG
    const fields=[b.name.trim(),cat.id,b.series||'',b.specification||'',b.internal_note||''];
    const statements=creating?[
     env.DB.prepare('INSERT INTO products(sku,name,category_id,series,specification,internal_note,keywords,status) VALUES(?,?,?,?,?,?,?,?)')
-     .bind(sku,...fields,[b.keywords,seasonTag].filter(Boolean).join(' '),status||'draft')
+     .bind(sku,...fields,[b.keywords,seasonTag,preorder?preorderTag:''].filter(Boolean).join(' '),status||'draft')
    ]:[
     env.DB.prepare(`UPDATE products SET name=?,category_id=?,series=?,specification=?,internal_note=?,
-     keywords=CASE WHEN ? IS NULL THEN COALESCE(?,keywords)
-       ELSE trim(replace(replace(COALESCE(?,keywords),'[[season:春夏]]',''),'[[season:秋冬]]','') || ' ' || ?) END,
+     keywords=trim(replace((CASE WHEN ? IS NULL THEN COALESCE(?,keywords)
+       ELSE trim(replace(replace(COALESCE(?,keywords),'[[season:春夏]]',''),'[[season:秋冬]]','') || ' ' || ?) END),
+       '[[catalog:preorder]]',CASE WHEN ? IS NULL THEN '[[catalog:preorder]]' ELSE '' END)
+       || CASE WHEN ?=1 THEN ' [[catalog:preorder]]' ELSE '' END),
      status=COALESCE(?,status),updated_at=CURRENT_TIMESTAMP WHERE id=?`)
-     .bind(...fields,seasonTag,b.keywords??null,b.keywords??null,seasonTag,status,id)
+     .bind(...fields,seasonTag,b.keywords??null,b.keywords??null,seasonTag,preorder,preorder,status,id)
    ];
    if(b.price!==undefined)statements.push(priceStatement(env.DB,b.price?String(Number(b.price)):'',creating?{field:'sku',value:sku}:{field:'id',value:id}));
    const lookup=creating?'sku':'id';
@@ -751,7 +757,7 @@ export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAG
   }
 
   if(path==='/catalog/settings.json'&&method==='GET'){const row=await env.DB.prepare('SELECT payload_json FROM published_catalog WHERE id=1').first();let settings={};try{settings=JSON.parse(row?.payload_json||'{}').settings||{}}catch{}const safe={};for(const k of ['site_name','site_description','brand_color','contact_text','contact_url','logo_url','noindex'])if(typeof settings[k]==='string')safe[k]=settings[k];return json(safe,200,{'cache-control':'public, max-age=60','x-robots-tag':'noindex'});}
-  if(path==='/catalog/products.json'&&method==='GET'){const row=await env.DB.prepare('SELECT payload_json FROM published_catalog WHERE id=1').first();let products=[];try{products=JSON.parse(row?.payload_json||'{"products":[]}').products||[]}catch{}products=products.map(p=>({sku:p.sku,name:p.name,clearance:isClearanceSku(p.sku),series:p.series,season:productSeason(p),keywords:p.keywords,price:p.price,category:p.category,specification:p.specification,images:(p.images||[]).map(im=>({src:im.src,thumb:im.thumb,alt:im.alt}))}));return json(products,200,{'cache-control':'public, max-age=60','x-robots-tag':'noindex'});}
+  if(path==='/catalog/products.json'&&method==='GET'){const row=await env.DB.prepare('SELECT payload_json FROM published_catalog WHERE id=1').first();let products=[];try{products=JSON.parse(row?.payload_json||'{"products":[]}').products||[]}catch{}products=products.map(p=>({sku:p.sku,name:p.name,clearance:isClearanceSku(p.sku),preorder:isPreorder(p),series:p.series,season:productSeason(p),keywords:p.keywords,price:p.price,category:p.category,specification:p.specification,images:(p.images||[]).map(im=>({src:im.src,thumb:im.thumb,alt:im.alt}))}));return json(products,200,{'cache-control':'public, max-age=60','x-robots-tag':'noindex'});}
   if(path.startsWith('/api/admin/'))return fail('Not found',404);
   if(env.ASSETS){
     if(path==='/admin'||path==='/admin/')return env.ASSETS.fetch(new Request(new URL('/admin/index.html',request.url),request));
