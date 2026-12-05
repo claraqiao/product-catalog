@@ -16,6 +16,25 @@
 .intro .butterfly-art {
   width: min(calc(100% - clamp(116px, 30vw, 175px) - 52px), 430px);
 }
+.intro .butterfly-art span:first-child {
+  top: calc(35% + 8px);
+}
+.intro .butterfly-art span:first-child::after {
+  top: 18%;
+  left: 57%;
+  width: clamp(22px, 54%, 34px);
+  filter: drop-shadow(0 0 3px #a963ef) drop-shadow(0 0 6px #fff);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .intro .butterfly-art span:first-child::after {
+    animation: small-butterfly-glint 3.8s ease-in-out infinite;
+  }
+}
+@keyframes small-butterfly-glint {
+  0%, 55%, 100% { opacity: .58; transform: scale(.65); }
+  23% { opacity: 1; transform: scale(1.13); }
+  76% { opacity: .9; transform: scale(.94); }
+}
 .intro .butterfly-art span:last-child {
   left: auto;
   right: 4%;
