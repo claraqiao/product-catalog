@@ -193,7 +193,7 @@
  function photoPage(clearance=false){
   const photoLimit=clearance?20:5;
   const photoProducts=products.filter(p=>/^SALE-[0-9a-f-]{36}$/i.test(p.sku)===clearance);
-  content.innerHTML=(clearance?intro('特價專區','每批最多 20 張，所有批次會顯示在同一頁。','<button class="primary" id="newSaleBatch">新增一批照片</button>'):intro('照片管理','可多選上傳、查看現有照片、調整順序及刪除。第一張照片會作為封面。',''))+`<section class="panel"><label class="field">${clearance?"選擇批次":"選擇產品"}<select id="photoProduct"><option value="">${clearance?"請新增或選擇批次":"請選擇產品"}</option>${photoProducts.map(p=>`<option value="${p.id}">${clearance ? `批次 ${p.id}（${p.photos} 張）` : `${esc(p.sku)}　${esc(p.name)}`}</option>`).join('')}</select></label><div id="existingPhotos" class="photo-gallery"><p class="muted">選擇產品後載入照片。</p></div><hr><label class="field">選取照片（可多選，JPG／PNG／WebP；HEIC 視裝置支援）<input id="photoFiles" type="file" accept="image/*" multiple></label><div class="modal-actions"><button id="googlePhotos" type="button" disabled>從 Google 相簿選取</button><a id="googlePhotosOpen" target="_blank" rel="noopener noreferrer" hidden>開啟 Google 相簿</a><button id="googlePhotosRead" type="button" hidden>讀取已選照片</button></div><p id="googlePhotosStatus" class="muted" role="status"></p><div id="photoList" class="photo-list">尚未選擇照片</div><div class="progress-track"><div id="photoProgress" class="progress-fill"></div></div><p id="photoStatus" class="muted">${clearance?'每批最多 20 張展示照片。':'每款產品最多 5 張展示照片。'}免費測試版會將照片壓縮成 WebP 或 JPEG 並移除 EXIF；私有保存的是壓縮後的版本，不是手機裡的原始檔，請自行保留原始照片。</p><div class="modal-actions"><button id="photoUpload" class="primary" disabled>上傳並公開</button></div></section>`;
+  content.innerHTML=(clearance?intro('特價專區','每批最多 20 張，所有批次會顯示在同一頁。','<button class="primary" id="newSaleBatch">新增一批照片</button>'):intro('照片管理','可多選上傳、查看現有照片、調整順序及刪除。第一張照片會作為封面。',''))+`<section class="panel"><label class="field">${clearance?"選擇批次":"選擇產品"}<select id="photoProduct"><option value="">${clearance?"請新增或選擇批次":"請選擇產品"}</option>${photoProducts.map(p=>`<option value="${p.id}">${clearance ? `批次 ${p.id}（${p.photos} 張）` : `${esc(p.sku)}　${esc(p.name)}`}</option>`).join('')}</select></label><div id="existingPhotos" class="photo-gallery"><p class="muted">選擇產品後載入照片。</p></div><hr><label class="field">選取照片（可多選，JPG／PNG／WebP；HEIC 視裝置支援）<input id="photoFiles" type="file" accept="image/*" multiple></label><div class="modal-actions"><button id="googlePhotos" type="button" disabled>從 Google 相簿選取</button><a id="googlePhotosOpen" target="_blank" rel="noopener noreferrer" hidden>開啟 Google 相簿</a><button id="googlePhotosRead" type="button" hidden>讀取已選照片</button></div><p id="googlePhotosStatus" class="muted" role="status"></p><div id="photoList" class="photo-list">尚未選擇照片</div><div class="progress-track"><div id="photoProgress" class="progress-fill"></div></div><p id="photoStatus" class="muted">${clearance?'每批最多 20 張展示照片。':'每款產品最多 5 張展示照片。'}免費測試版會將照片壓縮成 WebP 或 JPEG 並移除 EXIF；私有保存的是壓縮後的版本，不是手機裡的原始檔，請自行保留原始照片。</p><div class="modal-actions"><label><input id="photoUploadShrink" type="checkbox"> 上傳時縮到寬 480 像素</label><button id="photoUpload" class="primary" disabled>上傳並公開</button></div></section>`;
   content.insertAdjacentHTML('beforeend', `<section class="panel" style="margin-top:15px"><h3>批次縮圖</h3><p>將已存的原圖和展示照縮到寬 480 像素。照片較多時會分批檢查。每批下載備份並套用後，可以接著檢查下一批。</p><div class="modal-actions"><button id="resizePrepare">檢查可縮照片</button><button id="resizeBackup" disabled>下載還原備份</button><button id="resizeApply" class="primary" disabled>套用批次縮圖</button></div><p id="resizeStatus" class="muted" role="status"></p><label class="field">選擇縮圖還原備份<input id="resizeRestoreFile" type="file" accept=".json,application/json"></label><button id="resizeRestore">還原照片</button></section>`);
   setupBatchResize();
   let chosen=[],currentImages=[],publishPending=false,galleryRequestId=0,galleryMutationPending=false,photoBatchPending=false;const uploadTokens=new WeakMap();const select=$('#photoProduct');
@@ -219,10 +219,15 @@
    $('#photoUpload').disabled=(!chosen.length&&!publishPending)||!select.value;$('#photoUpload').textContent=chosen.length?'上傳並公開':(publishPending?'重試公開':'上傳並公開');}
   $('#photoFiles').addEventListener('change',e=>showChosen([...(e.target.files||[])]));
   setupGooglePhotos(select,photoLimit,()=>currentImages.length+chosen.length,files=>showChosen([...chosen,...files]));
+  const shrinkUpload=$('#photoUploadShrink');
+  try{shrinkUpload.checked=localStorage.getItem('catalog-upload-width-480')==='true';}catch{}
+  shrinkUpload.addEventListener('change',()=>{
+   try{localStorage.setItem('catalog-upload-width-480',String(shrinkUpload.checked));}catch{}
+  });
   $('#photoUpload').addEventListener('click',async()=>{
    const pid=select.value,btn=$('#photoUpload');if(!pid||(!chosen.length&&!publishPending)||btn.disabled||galleryMutationPending||photoBatchPending||uploadingPhotos)return;photoBatchPending=uploadingPhotos=true;btn.disabled=true;select.disabled=true;$('#photoFiles').disabled=true;try{const fresh=await refreshImages();if(fresh!==true){notify('照片清單已更新，請重新確認後再上傳');btn.disabled=false;select.disabled=false;$('#photoFiles').disabled=false;photoBatchPending=uploadingPhotos=false;return}}catch(e){notify('無法確認目前照片數量，請稍後重試：'+e.message);btn.disabled=false;select.disabled=false;$('#photoFiles').disabled=false;photoBatchPending=uploadingPhotos=false;return}if(select.value!==pid){notify('商品已變更，請重新確認照片');btn.disabled=!chosen.length&&!publishPending;select.disabled=false;$('#photoFiles').disabled=false;photoBatchPending=uploadingPhotos=false;return}if(currentImages.length+chosen.filter(file=>!uploadTokens.has(file)).length>photoLimit){notify(`這款商品已有 ${currentImages.length} 張照片，最多只能再上傳 ${Math.max(0,photoLimit-currentImages.length)} 張`);btn.disabled=false;select.disabled=false;$('#photoFiles').disabled=false;photoBatchPending=uploadingPhotos=false;return}
    try{
-   const batch=[...chosen],failed=[],errors=new Map();$('#photoProgress').style.width='0%';
+   const batch=[...chosen],failed=[],errors=new Map(),shrinkTo480=shrinkUpload.checked;$('#photoProgress').style.width='0%';
    for(let i=0;i<batch.length;i++){
     const f=batch[i];$('#photoStatus').textContent=`正在處理第 ${i+1}／${batch.length} 張：${f.name}`;
     try{
@@ -230,7 +235,7 @@
      const applePhoto=/^image\/(heic|heif)(-sequence)?$/i.test(f.type)||((!f.type||f.type==='application/octet-stream')&&/\.(heic|heif)$/i.test(f.name));
      if(!standardPhoto&&!applePhoto)throw Error('請選擇 JPG、PNG、WebP 或裝置可讀取的 HEIC 照片');
      if(f.size===0)throw Error('照片檔案是空的，請重新選擇');if(f.size>15*1024*1024)throw Error('原圖不可超過 15 MiB');
-     const decoded=await decodePhoto(f);let display,thumb;try{display=await trialBlob(decoded.image,1600,.80);thumb=await trialBlob(decoded.image,480,.76);}finally{decoded.cleanup();}
+     const decoded=await decodePhoto(f);let display,thumb;try{display=await trialBlob(decoded.image,shrinkTo480?480:1600,.80,shrinkTo480);thumb=await trialBlob(decoded.image,480,.76);}finally{decoded.cleanup();}
      let token=uploadTokens.get(f);if(!token){token=crypto.randomUUID();uploadTokens.set(f,token)}
      const fd=new FormData();fd.append('productId',pid);fd.append('uploadToken',token);if(clearance)fd.append('sourceFilename',f.name);fd.append('original',display,clearance?f.name:`trial-${i}.${display.type==='image/jpeg'?'jpg':'webp'}`);fd.append('display',display);fd.append('thumb',thumb);
      await xhrUpload('/api/admin/photos/upload',fd,p=>{const pct=Math.round(((i+p)/batch.length)*100);$('#photoProgress').style.width=pct+'%';$('#photoStatus').textContent=`照片上傳中：${i+1}／${batch.length}（${Math.round(p*100)}%）`});
@@ -287,9 +292,9 @@
   try{const img=new Image();img.decoding='async';await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error('無法讀取這張照片，請改用 JPG 或 PNG 格式'));img.src=url});return {image:img,cleanup:()=>URL.revokeObjectURL(url)}}
   catch(error){URL.revokeObjectURL(url);throw error}
  }
- async function trialBlob(bitmap,side,quality){while(side>=120){const blob=await canvasBlob(bitmap,side,quality);if(blob.size<=524288)return blob;side=Math.floor(side*.75);quality=Math.max(.45,quality-.08);}throw Error('照片無法壓縮至免費版大小限制');}
- async function canvasBlob(bitmap,maxSide,quality){
-  const scale=Math.min(1,maxSide/Math.max(bitmap.width,bitmap.height));
+ async function trialBlob(bitmap,side,quality,widthOnly=false){while(side>=120){const blob=await canvasBlob(bitmap,side,quality,widthOnly);if(blob.size<=524288)return blob;side=Math.floor(side*.75);quality=Math.max(.45,quality-.08);}throw Error('照片無法壓縮至免費版大小限制');}
+ async function canvasBlob(bitmap,maxSide,quality,widthOnly=false){
+  const scale=widthOnly?Math.min(1,maxSide/bitmap.width,1600/bitmap.height):Math.min(1,maxSide/Math.max(bitmap.width,bitmap.height));
   const canvas=document.createElement('canvas');
   canvas.width=Math.max(1,Math.round(bitmap.width*scale));
   canvas.height=Math.max(1,Math.round(bitmap.height*scale));
