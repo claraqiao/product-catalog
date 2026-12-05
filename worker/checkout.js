@@ -1,3 +1,36 @@
+// Mirrors the additive migration for deployments that initialize D1 through the Worker.
+const checkoutSchema = `CREATE TABLE IF NOT EXISTS checkout_settings (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  bank_name TEXT NOT NULL,
+  bank_account TEXT NOT NULL,
+  enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
+);
+
+CREATE TABLE IF NOT EXISTS checkout_orders (
+  token TEXT PRIMARY KEY,
+  order_number TEXT NOT NULL UNIQUE,
+  placed_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'shipped', 'cancelled')),
+  lines TEXT NOT NULL,
+  customer TEXT NOT NULL,
+  shipping_method TEXT NOT NULL CHECK (shipping_method IN ('seven', 'family')),
+  shipping_fee INTEGER NOT NULL,
+  subtotal INTEGER NOT NULL,
+  bank_name TEXT NOT NULL,
+  bank_account TEXT NOT NULL,
+  transfer_suffix TEXT NOT NULL DEFAULT '',
+  tracking TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS checkout_orders_by_date ON checkout_orders (placed_at DESC);`.split(';').map(sql => sql.trim()).filter(Boolean);
+
+export async function ensureCheckoutSchema(db) {
+  const {results} = await db.prepare(
+    "SELECT name FROM sqlite_master WHERE name IN ('checkout_settings','checkout_orders','checkout_orders_by_date')"
+  ).all();
+  if (results.length === checkoutSchema.length) return;
+  await db.batch(checkoutSchema.map(sql => db.prepare(sql)));
+}
+
 const methodFees = new Map([['seven', 60], ['family', 43]]);
 const tokenPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -53,6 +86,7 @@ export async function handleCheckout(request, env, {requireAdmin, sameOrigin, is
   }
   const db = env.DB;
   try {
+    if (admin && method === 'GET') await ensureCheckoutSchema(db);
     const config = () => db.prepare('SELECT bank_name, bank_account, enabled FROM checkout_settings WHERE id=1').first();
     if (pathname === '/api/checkout/config' && method === 'GET') {
       return reply({enabled: (await config())?.enabled === 1, fees: Object.fromEntries(methodFees)});
