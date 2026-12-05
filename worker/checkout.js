@@ -28,7 +28,7 @@ export async function ensureCheckoutSchema(db) {
     "SELECT name FROM sqlite_master WHERE name IN ('checkout_settings','checkout_orders','checkout_orders_by_date')"
   ).all();
   if (results.length === checkoutSchema.length) return;
-  await db.batch(checkoutSchema.map(sql => db.prepare(sql)));
+  for (const sql of checkoutSchema) await db.prepare(sql).run();
 }
 
 const methodFees = new Map([['seven', 60], ['family', 43]]);
