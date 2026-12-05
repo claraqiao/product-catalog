@@ -9,7 +9,10 @@
   link.textContent='返回商品型錄';
   link.href='/';
   const tools=document.querySelector('.tools');
-  tools.before(link);
+  const bar=document.createElement('div');
+  bar.className='clearance-toolbar';
+  tools.before(bar);
+  bar.append(link,count);
   tools.hidden=true;
  }
  function recordStatistic(event){
