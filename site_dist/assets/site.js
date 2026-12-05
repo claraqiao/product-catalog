@@ -94,57 +94,17 @@
    }
    if (details.childElementCount) container.append(details);
  }
- // Item numbers transcribed from the current clearance photos.
- const clearanceNumbers = new Map([
-  ['742c9267-79a4-4b51-9fd2-9917412f1a96.jpg','313-1216'],
-  ['f575579b-ed23-48b6-964f-055824973197.jpg','313-1212'],
-  ['46ee943e-7c6c-48c0-919d-4c54a12aefaa.jpg','313-1203'],
-  ['48bb00d7-5b2b-4eff-8f18-46b59e93f150.jpg','313-1210'],
-  ['a64c182d-b03c-492b-a861-a5337b314a0f.jpg','323-3098'],
-  ['a5d20791-6e12-4605-b993-fffaa43bd164.jpg','313-1209'],
-  ['472af5ad-37e1-4937-be53-7ae30b139bfa.jpg','313-1215'],
-  ['d77f1770-b740-455c-a6d4-576ae36961b3.jpg','313-1206'],
-  ['f156cb2b-695d-4458-b6c0-fc7a01e46194.jpg','313-1201'],
-  ['fbeb7d02-7ed9-4411-b636-8ff2949eb025.jpg','313-1211'],
-  ['33e2efdb-9180-4a78-b07c-97684ad7098c.jpg','313-1207'],
-  ['6cb5579d-ac26-4439-9f1f-9c7d0992eaed.jpg','313-1208'],
-  ['dd3767ef-8fa8-4337-91fa-c2af4182f403.jpg','323-3125'],
-  ['d734506a-e466-4727-9f61-649471366637.jpg','313-1202'],
-  ['e805de65-e92a-4086-b09f-a2e574be52f6.jpg','313-1205'],
-  ['d3a6f844-2946-4957-a9d7-4f54cce7241b.jpg','323-6170'],
-  ['fd219c60-ea5f-4e0a-9884-6676280ebe1d.jpg','313-1204'],
-  ['9774e326-171b-4042-a349-1b1dd1c04d1e.jpg','313-1214'],
-  ['b71bf4ea-c623-4043-807f-e8fb5bc64f82.jpg','313-1213'],
-  ['4b0abebe-a551-4bee-bb64-180fe61bc034.jpg','323-3103'],
-  ['0f31c65b-1413-4954-b5a4-4618b5039f49.jpg','313-1209'],
-  ['84b58f0f-38ff-4e4a-bf49-56388c20f9d2.jpg','323-3098'],
-  ['a0435f83-f744-4210-8730-d1ac71fdb7b9.jpg','313-1204'],
-  ['ade77edd-3fef-4041-a6f0-25354e3f4659.jpg','323-3103'],
-  ['c4bac2c5-600b-429f-ba7d-0eefd9ea401e.jpg','313-1215'],
-  ['721a245c-8c8b-400c-9a72-a476eeadceea.jpg','313-1216'],
-  ['922b2a43-d3ca-4cae-ab20-84ee0c70af1a.jpg','313-1212'],
-  ['6e988bdf-d011-41a3-a5d9-f8c7496de740.jpg','323-6170'],
-  ['1164c3ed-20e3-4408-9f77-1eb87a32c6e5.jpg','313-1202'],
-  ['e498de3f-1dd2-4da9-ab09-c05e43f3cc8d.jpg','313-1208'],
-  ['10dba52d-f9e2-4ee7-a0b0-971f13f3ec5e.jpg','313-1211'],
-  ['2528c79e-6e4c-4c2d-a2cf-eab9ab55b061.jpg','323-3125'],
-  ['6f90a027-eb92-4cde-8b72-d2330e755660.jpg','313-1206'],
-  ['67b96792-756d-4419-8d80-8361ee477952.jpg','313-1210'],
-  ['1fcba648-91cb-4769-a773-d32279e6a968.jpg','313-1201'],
-  ['98bb87a5-ec2f-4bfb-827e-84cbbdfe20ee.jpg','313-1213'],
-  ['97274310-0495-4691-87b1-e174d8b6716d.jpg','313-1214'],
-  ['c8d63b69-4b39-4748-8a0d-73b31eec2c00.jpg','313-1203'],
-  ['8655d88c-9ddb-4f86-b584-81aabe311433.jpg','313-1205'],
-  ['99860674-b102-4cb6-ab5e-cb9a2ad6eaf2.jpg','313-1207'],
- ]);
+ const compareClearanceNumbers=(a,b)=>{
+  if(!a||!b)return Number(!a)-Number(!b);
+  return a.localeCompare(b,'en',{numeric:true});
+ };
  function clearanceOrder(a,b){
-  const number=image=>(image.alt||'').match(/^特價照片 ([0-9]+(?:-[0-9]+)?)$/)?.[1]
-   || clearanceNumbers.get((image.src||'').split('/').pop());
-  return (number(a)||'~').localeCompare(number(b)||'~','en',{numeric:true});
+  const number=image=>(image.alt||'').match(/^特價照片 ([0-9]+(?:-[0-9]+)?)$/)?.[1];
+  return compareClearanceNumbers(number(a),number(b));
  }
  function renderClearance(append){
-  const photos=products.flatMap(product=>product.images.map((image,index)=>({product,image,index})))
-   .sort((a,b)=>clearanceOrder(a.image,b.image));
+  const photos=products.flatMap(product=>product.images).sort(clearanceOrder);
+  const gallery={sku:'',name:'特價專區',images:photos};
   const start=append?grid.children.length:0;
   if(!append)grid.replaceChildren();
   count.textContent='特價專區 · 共 '+photos.length+' 張照片';
@@ -153,7 +113,7 @@
   more.hidden=photos.length<=visibleCount;
   more.textContent='顯示更多照片';
   const fragment=document.createDocumentFragment();
-  for(const {product,image,index} of photos.slice(start,visibleCount)){
+  for(const [offset,image] of photos.slice(start,visibleCount).entries()){
    const card=document.createElement('article');
    card.className='item';
    const button=document.createElement('button');
@@ -166,7 +126,7 @@
    img.src=image.thumb||imageSource(image);
    img.alt='特價照片';
    button.append(img);
-   button.addEventListener('click',()=>openViewer(product,index,button,true));
+   button.addEventListener('click',()=>openViewer(gallery,start+offset,button,true));
    card.append(button);
    fragment.append(card);
   }
@@ -183,7 +143,7 @@
  }
  info.append(heading);
  if(p.price){const price=document.createElement('p');price.className='product-price';price.textContent='不二價 '+formatPrice(p.price);info.append(price)}appendCardDetails(info,p);if(p.name&&p.name.trim()!==displaySku(p).trim())info.append(name);const favorite=document.createElement('button');favorite.type='button';favorite.className='favorite-toggle';favorite.setAttribute('aria-pressed',String(favorites.has(p.sku)));favorite.setAttribute('aria-label',(favorites.has(p.sku)?'取消收藏 ':'收藏 ')+p.name);favorite.textContent=favorites.has(p.sku)?'♥ 收藏':'♡ 收藏';favorite.addEventListener('click',()=>toggleFavorite(p.sku));heading.append(favorite);card.append(button,info);batch.append(card);}grid.append(batch);}
- function renderViewerThumbnails(){const strip=document.querySelector('#viewer-thumbnails');strip.replaceChildren();if(!active)return;active.images.forEach((im,i)=>{const b=document.createElement('button');b.type='button';b.className='viewer-thumb';b.setAttribute('aria-label','檢視第 '+(i+1)+' 張照片');b.setAttribute('aria-pressed',String(i===index));const image=document.createElement('img');image.src=im.thumb||imageSource(im);image.alt=im.alt||active.name;image.loading='lazy';b.append(image);b.addEventListener('click',()=>{index=i;setImage();b.focus()});strip.append(b)});}
+ function renderViewerThumbnails(){const strip=document.querySelector('#viewer-thumbnails');strip.replaceChildren();if(!active||clearance)return;active.images.forEach((im,i)=>{const b=document.createElement('button');b.type='button';b.className='viewer-thumb';b.setAttribute('aria-label','檢視第 '+(i+1)+' 張照片');b.setAttribute('aria-pressed',String(i===index));const image=document.createElement('img');image.src=im.thumb||imageSource(im);image.alt=im.alt||active.name;image.loading='lazy';b.append(image);b.addEventListener('click',()=>{index=i;setImage();b.focus()});strip.append(b)});}
  function setImage(){const p=active,requestedIndex=index,im=p.images[requestedIndex],src=imageSource(im),request=++imageRequest;const status=document.querySelector('#image-error');status.hidden=true;skuEl.textContent=displaySku(p);pos.textContent=`${requestedIndex+1} / ${p.images.length}`;prev.disabled=requestedIndex===0;next.disabled=requestedIndex===p.images.length-1;document.querySelectorAll('#viewer-thumbnails button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===requestedIndex)));
  // Show the requested photo's own thumbnail until its decoded display image is ready.
  const thumb=im.thumb||src;large.src=thumb;large.alt=im.alt||p.name;large.hidden=false;
@@ -211,6 +171,5 @@
  }
  if(!clearance)sort.value='name';
  if(typeof savedBrowse.category==='string'&&[...cat.options].some(o=>o.value===savedBrowse.category))cat.value=savedBrowse.category;
- if(clearance)for(const product of products)product.images.sort(clearanceOrder);
  filter();if(!clearance)syncProductLink();
 })();
