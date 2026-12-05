@@ -114,13 +114,6 @@
   const number=image=>(image.alt||'').match(/^特價照片 ([0-9]+(?:-[0-9]+)?)$/)?.[1];
   return compareClearanceNumbers(number(a),number(b));
  }
- function createLineInquiry(){
-  const link=document.createElement('a');
-  link.className='line-inquiry';
-  link.href='https://line.me/R/ti/p/%40vhl6193e';
-  link.textContent='用 LINE 詢問';
-  return link;
- }
  function renderClearance(append){
   const photos=products.flatMap(product=>product.images).sort(clearanceOrder);
   const gallery={sku:'',name:'特價專區',images:photos};
@@ -146,7 +139,7 @@
    img.alt='特價照片';
    button.append(img);
    button.addEventListener('click',()=>openViewer(gallery,start+offset,button,true));
-   card.append(button,createLineInquiry());
+   card.append(button);
    fragment.append(card);
   }
   grid.append(fragment);
@@ -161,7 +154,7 @@
    heading.append(categoryText);
  }
  info.append(heading);
- if(p.price){const price=document.createElement('p');price.className='product-price';price.textContent='不二價 '+formatPrice(p.price);info.append(price)}appendCardDetails(info,p);if(p.name&&p.name.trim()!==displaySku(p).trim())info.append(name);const favorite=document.createElement('button');favorite.type='button';favorite.className='favorite-toggle';favorite.setAttribute('aria-pressed',String(favorites.has(p.sku)));favorite.setAttribute('aria-label',(favorites.has(p.sku)?'取消收藏 ':'收藏 ')+p.name);favorite.textContent=favorites.has(p.sku)?'♥ 收藏':'♡ 收藏';favorite.addEventListener('click',()=>toggleFavorite(p.sku));heading.append(favorite);info.append(createLineInquiry());card.append(button,info);batch.append(card);}grid.append(batch);}
+ if(p.price){const price=document.createElement('p');price.className='product-price';price.textContent='不二價 '+formatPrice(p.price);info.append(price)}appendCardDetails(info,p);if(p.name&&p.name.trim()!==displaySku(p).trim())info.append(name);const favorite=document.createElement('button');favorite.type='button';favorite.className='favorite-toggle';favorite.setAttribute('aria-pressed',String(favorites.has(p.sku)));favorite.setAttribute('aria-label',(favorites.has(p.sku)?'取消收藏 ':'收藏 ')+p.name);favorite.textContent=favorites.has(p.sku)?'♥ 收藏':'♡ 收藏';favorite.addEventListener('click',()=>toggleFavorite(p.sku));heading.append(favorite);card.append(button,info);batch.append(card);}grid.append(batch);}
  function renderViewerThumbnails(){const strip=document.querySelector('#viewer-thumbnails');strip.replaceChildren();if(!active||clearance)return;active.images.forEach((im,i)=>{const b=document.createElement('button');b.type='button';b.className='viewer-thumb';b.setAttribute('aria-label','檢視第 '+(i+1)+' 張照片');b.setAttribute('aria-pressed',String(i===index));const image=document.createElement('img');image.src=im.thumb||imageSource(im);image.alt=im.alt||active.name;image.loading='lazy';b.append(image);b.addEventListener('click',()=>{index=i;setImage();b.focus()});strip.append(b)});}
  function setImage(){const p=active,requestedIndex=index,im=p.images[requestedIndex],src=imageSource(im),request=++imageRequest;const status=document.querySelector('#image-error');status.hidden=true;skuEl.textContent=displaySku(p);pos.textContent=`${requestedIndex+1} / ${p.images.length}`;prev.disabled=requestedIndex===0;next.disabled=requestedIndex===p.images.length-1;document.querySelectorAll('#viewer-thumbnails button').forEach((b,i)=>b.setAttribute('aria-pressed',String(i===requestedIndex)));
  // Show the requested photo's own thumbnail until its decoded display image is ready.

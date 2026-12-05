@@ -284,23 +284,3 @@
   font-weight: 700;
   overflow-wrap: anywhere;
 }
-
-.line-inquiry {
-  display: table;
-  margin: .5rem auto;
-  padding: .4rem .65rem;
-  border: 1px solid #29754e;
-  border-radius: .5rem;
-  color: #175c3a;
-  background: #fff;
-  font-size: .875rem;
-  font-weight: 600;
-  text-decoration: none;
-}
-.info .line-inquiry {
-  margin-left: 0;
-  margin-bottom: 0;
-}
-.line-inquiry:hover {
-  background: #edf8f0;
-}
