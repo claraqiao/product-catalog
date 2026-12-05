@@ -208,11 +208,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
   margin: 0;
 }
 .preorder-heading { margin: 0; font-size: 1.125rem; color: #620d2c; }
-.preorder-view .clearance-toolbar { flex-wrap: wrap; }
+.preorder-view .clearance-toolbar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  white-space: nowrap;
+}
+.preorder-heading, .preorder-notice { flex: none; }
 .preorder-notice {
-  flex: 1 1 18rem;
   margin: 0;
-  font-size: .875rem;
+  font-size: clamp(.75rem, 1.35vw, .8125rem);
   line-height: 1.5;
   color: #620d2c;
 }
