@@ -194,7 +194,7 @@
   const photoLimit=clearance?20:5;
   const photoProducts=products.filter(p=>/^SALE-[0-9a-f-]{36}$/i.test(p.sku)===clearance);
   content.innerHTML=(clearance?intro('特價專區','每批最多 20 張，所有批次會顯示在同一頁。','<button class="primary" id="newSaleBatch">新增一批照片</button>'):intro('照片管理','可多選上傳、查看現有照片、調整順序及刪除。第一張照片會作為封面。',''))+`<section class="panel"><label class="field">${clearance?"選擇批次":"選擇產品"}<select id="photoProduct"><option value="">${clearance?"請新增或選擇批次":"請選擇產品"}</option>${photoProducts.map(p=>`<option value="${p.id}">${clearance ? `批次 ${p.id}（${p.photos} 張）` : `${esc(p.sku)}　${esc(p.name)}`}</option>`).join('')}</select></label><div id="existingPhotos" class="photo-gallery"><p class="muted">選擇產品後載入照片。</p></div><hr><label class="field">選取照片（可多選，JPG／PNG／WebP；HEIC 視裝置支援）<input id="photoFiles" type="file" accept="image/*" multiple></label><div class="modal-actions"><button id="googlePhotos" type="button" disabled>從 Google 相簿選取</button><a id="googlePhotosOpen" target="_blank" rel="noopener noreferrer" hidden>開啟 Google 相簿</a><button id="googlePhotosRead" type="button" hidden>讀取已選照片</button></div><p id="googlePhotosStatus" class="muted" role="status"></p><div id="photoList" class="photo-list">尚未選擇照片</div><div class="progress-track"><div id="photoProgress" class="progress-fill"></div></div><p id="photoStatus" class="muted">${clearance?'每批最多 20 張展示照片。':'每款產品最多 5 張展示照片。'}免費測試版會將照片壓縮成 WebP 或 JPEG 並移除 EXIF；私有保存的是壓縮後的版本，不是手機裡的原始檔，請自行保留原始照片。</p><div class="modal-actions"><button id="photoUpload" class="primary" disabled>上傳並公開</button></div></section>`;
-  content.insertAdjacentHTML('beforeend', `<section class="panel" style="margin-top:15px"><h3>批次縮圖</h3><p>將已存的原圖和展示照縮到寬 480 像素。先檢查，再下載可還原的備份。</p><div class="modal-actions"><button id="resizePrepare">檢查可縮照片</button><button id="resizeBackup" disabled>下載還原備份</button><button id="resizeApply" class="primary" disabled>套用批次縮圖</button></div><p id="resizeStatus" class="muted" role="status"></p><label class="field">選擇縮圖還原備份<input id="resizeRestoreFile" type="file" accept=".json,application/json"></label><button id="resizeRestore">還原照片</button></section>`);
+  content.insertAdjacentHTML('beforeend', `<section class="panel" style="margin-top:15px"><h3>批次縮圖</h3><p>將已存的原圖和展示照縮到寬 480 像素。照片較多時會分批檢查。每批下載備份並套用後，可以接著檢查下一批。</p><div class="modal-actions"><button id="resizePrepare">檢查可縮照片</button><button id="resizeBackup" disabled>下載還原備份</button><button id="resizeApply" class="primary" disabled>套用批次縮圖</button></div><p id="resizeStatus" class="muted" role="status"></p><label class="field">選擇縮圖還原備份<input id="resizeRestoreFile" type="file" accept=".json,application/json"></label><button id="resizeRestore">還原照片</button></section>`);
   setupBatchResize();
   let chosen=[],currentImages=[],publishPending=false,galleryRequestId=0,galleryMutationPending=false,photoBatchPending=false;const uploadTokens=new WeakMap();const select=$('#photoProduct');
   async function refreshImages(){const pid=select.value,requestId=++galleryRequestId;if(!pid){$('#existingPhotos').innerHTML='<p class="muted">選擇產品後載入照片。</p>';return}try{const r=await api(`/admin/products/${pid}/images`);if(select.value!==pid||requestId!==galleryRequestId)return false;currentImages=r.images||[];if(clearance)currentImages.sort((a,b)=>compareClearanceNumbers(a.alt_text?.replace(/^特價照片 /,'').match(/^[0-9]+(?:-[0-9]+)?$/)?.[0],b.alt_text?.replace(/^特價照片 /,'').match(/^[0-9]+(?:-[0-9]+)?$/)?.[0]));const currentProduct=products.find(p=>String(p.id)===pid);if(currentProduct)currentProduct.photos=currentImages.length;$('#existingPhotos').innerHTML=currentImages.length?`<div class="photo-gallery-grid">${currentImages.map((im,i)=>`<article class="photo-thumb"><img src="${esc(im.preview)}" alt="產品照片 ${i+1}" loading="lazy"><b>${clearance?esc(im.alt_text?.replace(/^特價照片 /,'')||'未記錄檔名貨號'):(i===0?'封面照片':`第 ${i+1} 張`)}</b><div class="photo-thumb-actions">${clearance?'':`<button class="soft-btn" data-move="up" data-index="${i}" ${i===0?'disabled':''}>上移</button><button class="soft-btn" data-move="down" data-index="${i}" ${i===currentImages.length-1?'disabled':''}>下移</button>`}<button class="text-btn danger" data-delete-image="${esc(String(im.id))}">刪除</button></div></article>`).join('')}</div>`:'<p class="muted">這款產品目前沒有照片。</p>';
@@ -314,7 +314,8 @@
   const asBlob=row=>new Blob([Uint8Array.from(atob(row.data),char=>char.charCodeAt(0))],{type:row.type});
   const digest=async blob=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await blob.arrayBuffer())),byte=>byte.toString(16).padStart(2,'0')).join('');
   const toPublicKey=key=>key.startsWith('private/originals/')||key.startsWith('public/display/');
-  let changes=[],backupDownloaded=false;
+  const backupLimit=24*1024*1024;
+  let changes=[],backupDownloaded=false,scanCursor='',nextScanCursor='';
   async function run(work){
    const previous=workingButtons.map(button=>button.disabled);
    workingButtons.forEach(button=>button.disabled=true);
@@ -332,11 +333,18 @@
   prepare.onclick=()=>run(async()=>{
    changes=[];backupDownloaded=false;
    const prepared=[];
-   let cursor='',checked=0,bytes=0;
-   do{
+   let cursor=scanCursor,checked=0,bytes=0;
+   nextScanCursor='';
+   scan: do{
     const batch=await api('/admin/backup/images?cursor='+encodeURIComponent(cursor));
     if(batch.format!=='catalog-v12-d1-photo-batch'||!Array.isArray(batch.images))throw Error('無法讀取照片備份');
+    let lastScanned=cursor;
     for(const row of batch.images){
+     if(toPublicKey(row.key)&&prepared.length&&bytes+row.size>backupLimit){
+      nextScanCursor=lastScanned;
+      break scan;
+     }
+     lastScanned=row.key;
      if(!toPublicKey(row.key))continue;
      const original=asBlob(row);
      if(original.size!==row.size||await digest(original)!==row.sha256)throw Error('照片備份驗證失敗');
@@ -351,7 +359,6 @@
       const smaller=await new Promise(resolve=>canvas.toBlob(resolve,row.type,.82));
       if(!smaller||smaller.type!==row.type||smaller.size>=original.size)continue;
       bytes+=original.size;
-      if(bytes>24*1024*1024)throw Error('這批照片超過 iPad 單次處理上限，尚未修改照片');
       prepared.push({row,smaller,newHash:await digest(smaller)});
      }finally{cleanup()}
     }
@@ -360,13 +367,13 @@
    }while(cursor);
    changes=prepared;
    const savings=changes.reduce((sum,item)=>sum+item.row.size-item.smaller.size,0);
-   status.textContent='可縮小 '+changes.length+' 個檔案，預計省 '+(savings/1048576).toFixed(2)+' MiB。'+(changes.length?'請先下載還原備份。':'');
+   status.textContent='這批可縮小 '+changes.length+' 個檔案，預計省 '+(savings/1048576).toFixed(2)+' MiB。'+(changes.length?'請先下載還原備份。':'')+(nextScanCursor?' 套用後可接著檢查下一批。':'');
   });
   save.onclick=()=>{
    const backup={format:'catalog-resize-rollback',version:1,photos:changes.map(({row,newHash})=>({row,newHash}))};
    const link=document.createElement('a');
    link.href=URL.createObjectURL(new Blob([JSON.stringify(backup)],{type:'application/json'}));
-   link.download='型錄照片縮圖還原備份.json';
+   link.download='型錄照片縮圖還原備份_'+new Date().toISOString().replace(/[:.]/g,'-')+'.json';
    document.body.append(link);link.click();link.remove();
    setTimeout(()=>URL.revokeObjectURL(link.href),60000);
    backupDownloaded=true;apply.disabled=false;
@@ -383,7 +390,10 @@
      completed++;
     }
     changes=[];backupDownloaded=false;
-    status.textContent='已完成縮圖，共替換 '+completed+' 個檔案。';
+    scanCursor=nextScanCursor;
+    nextScanCursor='';
+    prepare.textContent=scanCursor?'檢查下一批':'檢查可縮照片';
+    status.textContent='這批已完成縮圖，共替換 '+completed+' 個檔案。'+(scanCursor?'還有照片待檢查，可按「檢查下一批」。':'');
    });
   };
   restore.onclick=()=>run(async()=>{
@@ -406,6 +416,8 @@
     completed++;
    }
    changes=[];backupDownloaded=false;
+   scanCursor=nextScanCursor='';
+   prepare.textContent='檢查可縮照片';
    status.textContent='已核對或還原 '+completed+' 個檔案。';
   });
  }
