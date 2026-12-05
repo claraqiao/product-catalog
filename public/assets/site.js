@@ -109,7 +109,7 @@
   const gallery={sku:'',name:'特價專區',images:photos};
   const start=append?grid.children.length:0;
   if(!append)grid.replaceChildren();
-  count.textContent='特價專區 · 共 '+photos.length+' 張照片';
+  count.textContent='特價專區';
   empty.hidden=photos.length!==0;
   empty.textContent='目前沒有特價照片。';
   more.hidden=photos.length<=visibleCount;
