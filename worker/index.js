@@ -1,3 +1,4 @@
+import {handleCheckout} from './checkout.js';
 const COOKIE = 'catalog_admin_session';
 const SESSION_SECONDS = 8 * 60 * 60;
 const json = (data, status=200, headers={}) => new Response(JSON.stringify(data), {status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store',...headers}});
@@ -260,6 +261,9 @@ function imageStoreWithLegacyFallback(r2,db,allowWrites=false){
 }
 export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAGES:trialImages(env.DB),IMAGES_IS_TRIAL:true};else if(env.IMAGES&&env.DB)env={...env,IMAGES_R2:env.IMAGES,IMAGES:imageStoreWithLegacyFallback(env.IMAGES,env.DB,env.ALLOW_R2_WRITES==='true')};const url=new URL(request.url),path=url.pathname,method=request.method;
  try{
+  if(path.startsWith('/api/checkout/')||path.startsWith('/api/admin/checkout/')){
+   return handleCheckout(request,env,{requireAdmin,sameOrigin,isClearanceSku,isPreorder});
+  }
   if(path==='/admin/catalog-preview'&&(method==='GET'||method==='HEAD')){
    if(!await requireAdmin(request,env)){
     return new Response(null,{status:302,headers:{location:'/admin','cache-control':'no-store'}});

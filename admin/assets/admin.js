@@ -141,7 +141,7 @@
  function intro(title,desc,action=''){return `<div class="page-intro"><div><h2>${title}</h2><p>${desc}</p></div>${action}</div>`}
  function stat(label,num,sub){return `<div class="stat-card"><span>${label}</span><strong>${num}</strong><small>${sub}</small></div>`}
  function productStatus(p){const live=publishedSkus.includes(p.sku),pending=pendingSkus.includes(p.sku);if(p.status==='active')return pending?(live?'修改待發布':'待發布上架'):'已公開';if(p.status==='archived')return live?'待發布下架':'已下架';return live?'待發布下架':(p.photos?'尚未公開':'待上傳照片')}
- function render(){const names={dashboard:'總覽',products:'產品管理',categories:'分類管理',photos:'照片管理',statistics:'瀏覽統計',clearance:'特價專區',import:'CSV 匯入／匯出',publish:'預覽與發布',backup:'備份與還原',settings:'系統設定'};$('#pageTitle').textContent=names[page];if(page==='dashboard')dashboard();else if(page==='products')productPage();else if(page==='categories')categoryPage();else if(page==='photos')photoPage();else if(page==='clearance')photoPage(true);else if(page==='statistics')statisticsPage();else if(page==='import')csvPage();else if(page==='publish')publishPage();else if(page==='backup')backupPage();else if(page==='settings')settingsPage()}
+ function render(){const names={dashboard:'總覽',products:'產品管理',categories:'分類管理',photos:'照片管理',statistics:'瀏覽統計',clearance:'特價專區',import:'CSV 匯入／匯出',publish:'預覽與發布',backup:'備份與還原',settings:'系統設定',orders:'訂單管理'};$('#pageTitle').textContent=names[page];if(page==='dashboard')dashboard();else if(page==='products')productPage();else if(page==='categories')categoryPage();else if(page==='photos')photoPage();else if(page==='clearance')photoPage(true);else if(page==='statistics')statisticsPage();else if(page==='import')csvPage();else if(page==='publish')publishPage();else if(page==='backup')backupPage();else if(page==='settings')settingsPage();else if(page==='orders')orderPage()}
  async function statisticsPage(){
   content.innerHTML=intro('瀏覽統計','瀏覽每次開啟或重整都計一次。收藏是按下收藏的累計次數。')+'<section class="panel" id="statisticsResults" aria-live="polite">載入統計中…</section>';
   const output=$('#statisticsResults');
@@ -449,6 +449,80 @@
   const resetBatch=$('#backupPhotoReset');if(resetBatch)resetBatch.addEventListener('click',()=>{if(!confirm('確定重新從第一批開始？已下載的檔案不會刪除，請避免重複混用批次。'))return;try{sessionStorage.removeItem('catalogD1BackupProgress')}catch{}backupPage()});
   let selected=null;$('#backupFile').addEventListener('change',async e=>{selected=e.target.files?.[0]||null;$('#backupInspect').disabled=!selected;$('#backupInspectResult').textContent=selected?`${selected.name}（${(selected.size/1024/1024).toFixed(2)} MB）`:'尚未選擇備份檔'});
   $('#backupInspect').addEventListener('click',async()=>{const b=$('#backupInspect');b.disabled=true;try{if(!selected)throw Error('請先選擇備份檔');if(selected.size>32*1024*1024)throw Error('目前備份檢查上限為 32 MB');const backup=JSON.parse(await selected.text());const r=await api('/admin/backup/inspect',{method:'POST',body:JSON.stringify({backup})});const x=r.summary;$('#backupInspectResult').innerHTML=`<div class="notice">備份檔格式正確。<br>建立時間：${esc(r.created_at||'未提供')}<br>產品：${x.products??0} 款・分類：${x.categories??0} 個・照片：${x.photos??0} 張<br>原始照片總量：約 ${((x.image_bytes||0)/1024/1024).toFixed(2)} MB<br><b>${esc(r.note)}</b></div>`;notify('備份完整性檢查通過')}catch(e){$('#backupInspectResult').textContent='檢查失敗：'+e.message;notify('備份檢查失敗')}finally{b.disabled=!selected}})
+ }
+ async function orderPage(offset=0){
+  content.innerHTML=intro('訂單管理','正在載入訂單…');
+  try{
+   const [bank, list]=await Promise.all([
+    api('/admin/checkout/settings'),
+    api('/admin/checkout/orders?offset='+offset),
+   ]);
+   if(page!=='orders')return;
+   const settings=bank.settings||{};
+   const labels={pending:'待匯款',paid:'已收款',shipped:'已寄出',cancelled:'已取消'};
+   content.innerHTML=intro('訂單管理','確認實際入帳後再標記收款。')+
+    `<form id="bank-settings" class="card">
+     <h3>銀行匯款設定</h3>
+     <label>銀行名稱與代碼<input name="bank" maxlength="60" placeholder="例如 000 銀行名稱" value="${esc(settings.bank_name)}"></label>
+     <label>收款帳號<input name="account" inputmode="numeric" maxlength="20" pattern="[0-9]{8,20}" value="${esc(settings.bank_account)}"></label>
+     <label><input type="checkbox" name="enabled" ${settings.enabled?'checked':''}> 啟用網站下單</label>
+     <button type="submit" class="primary">儲存</button>
+    </form>
+    <section class="card"><h3>最近訂單</h3>
+    ${list.orders.map((order,index)=>{
+     const buyer=JSON.parse(order.customer);
+     const items=JSON.parse(order.lines);
+     const amount=(order.subtotal+order.shipping_fee).toLocaleString('zh-TW');
+     const next=order.status==='pending'?'paid':order.status==='paid'?'shipped':'';
+     return `<article><h4>${esc(order.order_number)} ・ ${labels[order.status]}</h4>
+      <p>${esc(order.placed_at)} UTC ・ NT$ ${amount}</p>
+      <p>${esc(buyer.name)} ・ ${esc(buyer.phone)} ・ ${order.shipping_method==='seven'?'7‑ELEVEN':'全家'} ${esc(buyer.store)}</p>
+      <ul>${items.map(item=>`<li>${esc(item.sku)} ${esc(item.name)} ・ ${esc(item.variant)} × ${item.quantity}</li>`).join('')}</ul>
+      <p>匯款末五碼：${esc(order.transfer_suffix||'尚未回報')}${order.tracking?' ・ 寄件編號：'+esc(order.tracking):''}</p>
+      ${next?`<form data-order-index="${index}" data-next="${next}">
+        ${next==='shipped'?'<label>寄件編號<input name="tracking" required maxlength="80"></label>':''}
+        <button type="submit" class="primary" value="${next}">${labels[next]}</button>
+        ${next==='paid'?'<button type="submit" value="cancelled">取消訂單</button>':''}
+       </form>`:''}</article>`;
+    }).join('')||'<p>目前沒有訂單。</p>'}
+    ${offset?'<button type="button" id="orders-prev">上一頁</button>':''}
+    ${list.hasMore?'<button type="button" id="orders-next">下一頁</button>':''}</section>`;
+   const form=$('#bank-settings');
+   form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    const data=new FormData(form);
+    event.submitter.disabled=true;
+    try{
+     await api('/admin/checkout/settings',{method:'PUT',body:JSON.stringify({
+      bank:data.get('bank'),account:data.get('account'),enabled:data.has('enabled'),
+     })});
+     notify('已儲存匯款設定');
+    }catch(error){notify(error.message)}
+    finally{event.submitter.disabled=false}
+   });
+   for(const orderForm of content.querySelectorAll('[data-order-index]')){
+    orderForm.addEventListener('submit',async event=>{
+     event.preventDefault();
+     const button=event.submitter;
+     const order=list.orders[Number(orderForm.dataset.orderIndex)];
+     if(button.value==='cancelled'&&!confirm('確定取消這筆訂單？'))return;
+     if(button.value==='paid'&&!confirm('已核對實際入帳金額？'))return;
+     button.disabled=true;
+     try{
+      await api('/admin/checkout/orders',{method:'PUT',body:JSON.stringify({
+       number:order.order_number,from:order.status,status:button.value,tracking:new FormData(orderForm).get('tracking'),
+      })});
+      notify('訂單已更新');
+      if(page==='orders')await orderPage(offset);
+     }catch(error){notify(error.message)}
+     finally{button.disabled=false}
+    });
+   }
+   $('#orders-prev')?.addEventListener('click',()=>orderPage(Math.max(0,offset-50)));
+   $('#orders-next')?.addEventListener('click',()=>orderPage(offset+50));
+  }catch(error){
+   if(page==='orders')content.innerHTML=intro('訂單管理',esc(error.message));
+  }
  }
  async function settingsPage(){
   content.innerHTML=intro('系統設定','管理網站資訊及免費額度警告門檻。')+'<section class="panel"><p id="settingsStatus">正在載入設定…</p><form id="settingsForm" hidden><label class="field">網站名稱<input name="site_name" maxlength="100"></label><label class="field">網站介紹<textarea name="site_description" maxlength="300"></textarea></label><label class="field">品牌主色（例如 #225588）<input name="brand_color" maxlength="7" placeholder="#225588"></label><label class="field">聯絡文字<input name="contact_text" maxlength="200"></label><label class="field">聯絡網址<input name="contact_url" maxlength="500" type="url"></label><label class="field">LOGO 圖片網址<input name="logo_url" maxlength="500" type="url"></label><label class="field">專案名稱<input name="project_name" maxlength="100"></label><label class="field">搜尋引擎收錄<select name="noindex"><option value="true">不希望被搜尋引擎收錄（noindex）</option><option value="false">允許搜尋引擎收錄</option></select></label><label class="field">用量警告門檻（50～95%）<input name="warning_percent" type="number" min="50" max="95" value="80"></label><button class="primary" type="submit">儲存設定</button></form></section>';
