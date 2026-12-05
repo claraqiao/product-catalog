@@ -18,7 +18,10 @@
    const title=document.createElement('h2');
    title.className='preorder-heading';
    title.textContent='限量預售';
-   bar.append(title);
+   const notice=document.createElement('p');
+   notice.className='preorder-notice';
+   notice.textContent='預售提醒｜超過法定退貨期限，恕不受理因個人因素退換貨。商品如有瑕疵或寄錯，請聯絡我們處理。';
+   bar.append(title,notice);
   }else bar.append(count);
   tools.hidden=true;
  }
