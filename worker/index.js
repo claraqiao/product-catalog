@@ -38,6 +38,13 @@ async function inspectImport(env,csv){if(typeof csv!=='string'||csv.length>5*102
 async function requireAdmin(request,env){if(!sameOrigin(request))return null;if(!['GET','HEAD','OPTIONS'].includes(request.method)&&!request.headers.get('Origin'))return null;return await getSession(request,env)}
 // Products already on the public catalog when season selection was introduced.
 const firstAutumnWinterSkus = new Set(["2","2572","2573","2577","2578","2579","2580","2582","2585","2586","2587","2588","2589","2590","2591","2597","2598","2599","2600","2601","2602","2603","2604","2605","2606","2607","2608","2609","2611","2612","2623","2624","2723","2724","651"]);
+function clearanceFileNumber(value){
+ const filename=String(value||'').slice(0,255).normalize('NFKC');
+ const stem=filename.replace(/\.[^.]+$/,'');
+ if(/^[0-9]+$/.test(stem))return stem;
+ const match=stem.match(/(?:^|[^0-9])([0-9]{3})[-_–— ]*([0-9]{4})(?![0-9])/);
+ return match?match[1]+'-'+match[2]:'';
+}
 function isClearanceSku(sku){
  return /^SALE-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(sku);
 }
@@ -638,11 +645,7 @@ export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAG
    const product=await env.DB.prepare('SELECT sku FROM products WHERE id=?').bind(pid).first();if(!product)return fail('找不到產品',404);
    const clearance=isClearanceSku(product.sku);
    const photoLimit=clearance?20:5;
-   const filename=String(fd.get('sourceFilename')||'').slice(0,255).normalize('NFKC');
-   const match=clearance?filename.match(/(?:^|[^0-9])([0-9]{3})[-_–— ]*([0-9]{4})(?![0-9])/):null;
-   const stem=filename.replace(/\.[^.]+$/,'');
-   const plainNumber=clearance&&/^[0-9]+$/.test(stem)?stem:'';
-   const number=plainNumber||(match?match[1]+'-'+match[2]:'');
+   const number=clearance?clearanceFileNumber(fd.get('sourceFilename')||o.name):'';
    const altText=number?'特價照片 '+number:'';
    const count=await env.DB.prepare('SELECT COUNT(*) AS n FROM product_images WHERE product_id=?').bind(pid).first();if((count?.n||0)>=photoLimit)return fail('這批最多 '+photoLimit+' 張展示照片，請先移除舊照片',409);
    if(!['image/jpeg','image/png','image/webp'].includes(o.type)||!['image/webp','image/jpeg'].includes(d.type)||!['image/webp','image/jpeg'].includes(t.type))return fail('僅支援 JPG、PNG、WebP，展示圖必須為 WebP 或 JPEG');
