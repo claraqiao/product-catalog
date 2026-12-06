@@ -524,8 +524,32 @@
    if(page==='orders')content.innerHTML=intro('訂單管理',esc(error.message));
   }
  }
+ async function bindStoreDetails(){
+  const form=$('#storeDetailsForm'), status=$('#storeDetailsStatus');
+  const labels={"name":"登記行號全名","taxId":"統一編號","owner":"負責人","address":"營業地址","phone":"客服電話","email":"客服信箱"};
+  try{
+   const {details}=await api('/admin/store-details');
+   for(const key of Object.keys(labels))form.elements.namedItem(key).value=details?.[key]||'';
+   status.textContent='填好後可預覽，再確認公開。';
+   form.hidden=false;
+  }catch(error){status.textContent='讀取失敗：'+error.message;return;}
+  form.addEventListener('submit',async event=>{
+   event.preventDefault();
+   const payload=Object.fromEntries(new FormData(form));
+   const preview=Object.entries(labels).map(([key,label])=>label+'：'+payload[key].trim()).join('\n');
+   if(!confirm('以下資料將顯示在公開購物須知：\n\n'+preview+'\n\n確認公開嗎？'))return;
+   const button=event.submitter;
+   button.disabled=true;
+   try{
+    await api('/admin/store-details',{method:'PUT',body:JSON.stringify(payload)});
+    status.textContent='已更新公開的購物須知。';
+   }catch(error){status.textContent='儲存失敗：'+error.message;}
+   finally{button.disabled=false;}
+  });
+ }
  async function settingsPage(){
-  content.innerHTML=intro('系統設定','管理網站資訊及免費額度警告門檻。')+'<section class="panel"><p id="settingsStatus">正在載入設定…</p><form id="settingsForm" hidden><label class="field">網站名稱<input name="site_name" maxlength="100"></label><label class="field">網站介紹<textarea name="site_description" maxlength="300"></textarea></label><label class="field">品牌主色（例如 #225588）<input name="brand_color" maxlength="7" placeholder="#225588"></label><label class="field">聯絡文字<input name="contact_text" maxlength="200"></label><label class="field">聯絡網址<input name="contact_url" maxlength="500" type="url"></label><label class="field">LOGO 圖片網址<input name="logo_url" maxlength="500" type="url"></label><label class="field">專案名稱<input name="project_name" maxlength="100"></label><label class="field">搜尋引擎收錄<select name="noindex"><option value="true">不希望被搜尋引擎收錄（noindex）</option><option value="false">允許搜尋引擎收錄</option></select></label><label class="field">用量警告門檻（50～95%）<input name="warning_percent" type="number" min="50" max="95" value="80"></label><button class="primary" type="submit">儲存設定</button></form></section>';
+  content.innerHTML=intro('系統設定','管理網站資訊及免費額度警告門檻。')+'<section class="panel"><p id="settingsStatus">正在載入設定…</p><form id="settingsForm" hidden><label class="field">網站名稱<input name="site_name" maxlength="100"></label><label class="field">網站介紹<textarea name="site_description" maxlength="300"></textarea></label><label class="field">品牌主色（例如 #225588）<input name="brand_color" maxlength="7" placeholder="#225588"></label><label class="field">聯絡文字<input name="contact_text" maxlength="200"></label><label class="field">聯絡網址<input name="contact_url" maxlength="500" type="url"></label><label class="field">LOGO 圖片網址<input name="logo_url" maxlength="500" type="url"></label><label class="field">專案名稱<input name="project_name" maxlength="100"></label><label class="field">搜尋引擎收錄<select name="noindex"><option value="true">不希望被搜尋引擎收錄（noindex）</option><option value="false">允許搜尋引擎收錄</option></select></label><label class="field">用量警告門檻（50～95%）<input name="warning_percent" type="number" min="50" max="95" value="80"></label><button class="primary" type="submit">儲存設定</button></form></section><section class="panel"><h3>店家與客服資訊</h3><p>請填登記資料與可公開的客服聯絡方式。</p><p id="storeDetailsStatus" role="status">正在載入…</p><form id="storeDetailsForm" hidden><label class="field">登記行號全名<input name="name" maxlength="120"  required></label><label class="field">統一編號<input name="taxId" maxlength="8" inputmode="numeric" pattern="[0-9]{8}" required></label><label class="field">負責人<input name="owner" maxlength="80"  required></label><label class="field">營業地址<input name="address" maxlength="240"  required></label><label class="field">客服電話<input name="phone" maxlength="40" type="tel" required></label><label class="field">客服信箱<input name="email" maxlength="160" type="email" required></label><button class="primary" type="submit">預覽並公開</button></form></section>';
+  bindStoreDetails();
   const form=$('#settingsForm'),status=$('#settingsStatus');
   try{const r=await api('/admin/settings');for(const [k,v] of Object.entries(r.settings||{})){const el=form.elements.namedItem(k);if(el)el.value=v}status.textContent='設定已載入；未填寫的資料不會自行編造。';form.hidden=false}
   catch(e){status.textContent='讀取設定失敗：'+e.message;return}

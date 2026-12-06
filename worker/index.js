@@ -283,6 +283,30 @@ export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAG
    return fail('密碼驗證服務暫時無法使用，請稍後再試',503);
   }if(!valid){const attempts=(limit?.attempts||0)+1,windowStarted=limit?.window_started||now,lockedUntil=attempts>=5?now+900:0;await env.DB.prepare(`INSERT INTO admin_rate_limits(username,attempts,window_started,locked_until) VALUES(?,?,?,?) ON CONFLICT(username) DO UPDATE SET attempts=excluded.attempts,window_started=excluded.window_started,locked_until=excluded.locked_until`).bind(username,attempts,windowStarted,lockedUntil).run();return fail('帳號或密碼不正確',401)}await env.DB.prepare('DELETE FROM admin_rate_limits WHERE username=?').bind(username).run();const token=await issueSession(env,username);return json({ok:true},200,{'set-cookie':cookie(token)})}
   if(path==='/api/logout'&&method==='POST'){if(!sameOrigin(request))return fail('來源驗證失敗',403);return json({ok:true},200,{'set-cookie':cookie('',0)});}
+  if(path==='/api/admin/store-details'||path==='/catalog/store-details.json'){
+   const admin=path.startsWith('/api/admin/');
+   if(admin&&!await requireAdmin(request,env))return fail('Unauthorized',401);
+   const limits={"name":120,"taxId":8,"owner":80,"address":240,"phone":40,"email":160};
+   const headers={'cache-control':'no-store'};
+   if(method==='GET'){
+    const row=await env.DB.prepare("SELECT value FROM app_settings WHERE key='store_details'").first();
+    const saved=row?JSON.parse(row.value):{};
+    const details=Object.fromEntries(Object.keys(limits).filter(key=>typeof saved[key]==='string').map(key=>[key,saved[key]]));
+    return json({details},200,headers);
+   }
+   if(!admin||method!=='PUT')return fail('不支援這個操作',405);
+   const input=await body(request);
+   const details={};
+   for(const [key,max] of Object.entries(limits)){
+    const value=typeof input?.[key]==='string'?input[key].trim():'';
+    if(!value||value.length>max)return fail('請填齊店家資料');
+    details[key]=value;
+   }
+   if(!/^[0-9]{8}$/.test(details.taxId))return fail('統編須為 8 位數字');
+   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(details.email))return fail('請確認客服信箱格式');
+   await env.DB.prepare("INSERT INTO app_settings(key,value) VALUES('store_details',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").bind(JSON.stringify(details)).run();
+   return json({ok:true},200,headers);
+  }
   if(path==='/api/admin/settings'&&method==='GET'){if(!await requireAdmin(request,env))return fail('Unauthorized',401);const r=await env.DB.prepare('SELECT key,value FROM app_settings').all();return json({settings:Object.fromEntries((r.results||[]).map(x=>[x.key,x.value]))});}
   if(path==='/api/admin/settings'&&method==='PUT'){if(!await requireAdmin(request,env))return fail('Unauthorized',401);const b=await body(request);if(!b||typeof b!=='object'||Array.isArray(b))return fail('設定格式不正確');const allowed={site_name:100,site_description:300,brand_color:7,contact_text:200,contact_url:500,logo_url:500,project_name:100,noindex:5,warning_percent:3};const keys=Object.keys(b);if(keys.some(k=>!(k in allowed)))return fail('包含不支援的設定欄位');const entries=[];for(const key of keys){const value=b[key];if(typeof value!=='string'||value.length>allowed[key])return fail('設定值長度或格式不正確：'+key);if(key==='brand_color'&&value&&!/^#[0-9a-fA-F]{6}$/.test(value))return fail('主色須為六位十六進位色碼');if(['contact_url','logo_url'].includes(key)&&value){try{const u=new URL(value);if(!['https:','http:'].includes(u.protocol)||u.username||u.password||(key==='logo_url'&&u.protocol!=='https:'))throw Error()}catch{return fail('網址格式不正確：'+key)}}if(key==='noindex'&&!['true','false'].includes(value))return fail('搜尋引擎設定不正確');if(key==='warning_percent'&&(!/^\d{1,3}$/.test(value)||Number(value)<50||Number(value)>95))return fail('警告門檻須介於 50 至 95');entries.push(env.DB.prepare('INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value').bind(key,value))}if(entries.length){entries.push(env.DB.prepare("INSERT INTO audit_log(action,entity_type,entity_id,details) VALUES('update_settings','settings','','管理者修改網站設定')"));await env.DB.batch(entries)}return json({ok:true,saved:keys.length});}
   if(path==='/api/admin/storage'&&method==='GET'){if(!await requireAdmin(request,env))return fail('Unauthorized',401);const usingR2=!!env.IMAGES?.list&&!env.IMAGES_IS_TRIAL;let used=0,objects=0;if(usingR2){let cursor;do{const page=await env.IMAGES.list({cursor,limit:500});for(const item of page.objects||[]){used+=Number(item.size||0);objects++;}cursor=page.truncated?page.cursor:undefined;}while(cursor)}else{const r=await env.DB.prepare('SELECT COALESCE(SUM(size_bytes),0) AS bytes,COUNT(*) AS objects FROM trial_image_objects').first();used=Number(r?.bytes||0);objects=Number(r?.objects||0)}const trialRow=usingR2?await env.DB.prepare('SELECT COUNT(*) AS count,COALESCE(SUM(size_bytes),0) AS bytes FROM trial_image_objects').first():null;const legacyTrialObjects=Number(trialRow?.count||0),legacyTrialBytes=Number(trialRow?.bytes||0);const limit=usingR2?null:200*1024*1024;const settings=await env.DB.prepare("SELECT value FROM app_settings WHERE key='warning_percent'").first();const threshold=Number(settings?.value||80);return json({bytes:used,objects,limitBytes:limit,percent:usingR2?null:Math.round(1000*used/limit)/10,warning:usingR2?false:used/limit*100>=threshold,warningPercent:threshold,storageMode:usingR2?'r2':'d1-trial',legacyTrialObjects,legacyTrialBytes,paidStorageEnabled:usingR2,freeOnlyRequested:true,r2MigrationEnabled:env.ALLOW_R2_MIGRATION==='true',r2WritesEnabled:env.ALLOW_R2_WRITES==='true',remainingBytes:usingR2?null:Math.max(0,limit-used),estimatedFilesAtCurrentAverage:usingR2||objects===0?null:Math.floor(Math.max(0,limit-used)/(used/objects)),catalogTargetPhotos:800,estimatedTotalBytesFor800:usingR2||objects===0?null:Math.ceil(800*3*(used/objects)),estimated800Fits:usingR2||objects===0?null:800*3*(used/objects)<=limit,averageStoredFileBytes:objects?Math.round(used/objects):null,note:usingR2?'R2 不代表免費，請確認 Cloudflare 帳務；不應在未獲同意下啟用':'D1 試用版設有 200 MiB 應用上限，容量預估不保證 800 張照片可放入'});}
