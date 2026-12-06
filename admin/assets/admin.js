@@ -190,6 +190,124 @@
   if(!a||!b)return Number(!a)-Number(!b);
   return a.localeCompare(b,'en',{numeric:true});
  };
+ function clearancePricing(select) {
+  const panel=document.createElement('section');
+  panel.className='panel';
+  panel.innerHTML='<h3>批次核對特價</h3><p>選擇已上傳的批次，辨識圖片右側的價格。檢查候選價格後，勾選要開放購買的照片。</p><button type="button" data-read>載入這批照片</button> <button type="button" data-ocr disabled>辨識右側特價</button><form><div data-rows></div><button class="primary" disabled>確認價格並開放購買</button></form><p role="status"></p>';
+  content.append(panel);
+  const status=panel.querySelector('[role=status]'), rows=panel.querySelector('[data-rows]');
+  const read=panel.querySelector('[data-read]'), ocr=panel.querySelector('[data-ocr]');
+  const form=panel.querySelector('form'), save=form.querySelector('button');
+  let batch='', images=[];
+  const current=()=>panel.isConnected && select.value===batch;
+  select.addEventListener('change',()=>{
+   batch=''; images=[]; rows.replaceChildren(); status.textContent=''; ocr.disabled=save.disabled=true;
+  });
+  read.onclick=async()=>{
+   if(!select.value){status.textContent='請先選擇特價批次。';return;}
+   batch=select.value;
+   const requested=batch;
+   read.disabled=ocr.disabled=save.disabled=true;
+   rows.replaceChildren();
+   try{
+    const data=await api('/admin/clearance/'+batch+'/prices');
+    if(!current() || batch!==requested)return;
+    images=data.images;
+    for(const im of images){
+     const row=document.createElement('fieldset');
+     row.dataset.id=im.id;
+     row.innerHTML='<legend>'+esc(im.name)+'</legend><img width="140" alt="'+esc(im.name)+'" src="'+esc(im.preview)+'"><label>特價（元）<input name="price" type="number" inputmode="numeric" min="1" max="1000000" value="'+esc(im.offer?.price ?? '')+'"></label><label>尺寸<input name="series" maxlength="80" value="'+esc(im.offer?.series ?? '')+'"></label><label>顏色<input name="specification" maxlength="80" value="'+esc(im.offer?.specification ?? '')+'"></label><label><input name="confirmed" type="checkbox"> 確認這張價格</label><small></small>';
+     row.querySelector('small').textContent=im.offer?'已開放購買':'尚未開放購買';
+     row.querySelector('[name=price]').oninput=()=>{row.querySelector('[name=confirmed]').checked=false;};
+     rows.append(row);
+    }
+    status.textContent='已載入 '+images.length+' 張照片。';
+    ocr.disabled=save.disabled=!images.length;
+   }catch(e){if(current())status.textContent=e.message;}
+   finally{read.disabled=false;}
+  };
+  ocr.onclick=async()=>{
+   const requested=batch;
+   let frame;
+   ocr.disabled=save.disabled=read.disabled=true;
+   try{
+    // Opaque sandbox keeps the OCR library away from the admin session.
+    frame=document.createElement('iframe');
+    frame.hidden=true;
+    frame.setAttribute('sandbox','allow-scripts');
+    frame.srcdoc=`<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script><script>
+     let worker;
+     addEventListener('message',async e=>{
+      if(e.source!==parent)return;
+      try{
+       worker ||= await Tesseract.createWorker('eng',1,{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1',langPath:'https://tessdata.projectnaptha.com/4.0.0_fast'});
+       await worker.setParameters({tessedit_char_whitelist:'0123456789',tessedit_pageseg_mode:'11'});
+       const {data}=await worker.recognize(e.data.image);
+       parent.postMessage({id:e.data.id,numbers:data.text.match(/[0-9]{3,6}/g)||[],confidence:data.confidence},'*');
+      }catch{parent.postMessage({id:e.data.id,error:true},'*');}
+     });
+    <\/script>`;
+    const loaded=new Promise(resolve=>frame.addEventListener('load',resolve,{once:true}));
+    panel.append(frame);
+    await loaded;
+    let candidates=0;
+    for(const [index,row] of [...rows.children].entries()){
+     if(!current() || batch!==requested)return;
+     const price=row.querySelector('[name=price]');
+     if(price.value)continue;
+     status.textContent='正在辨識第 '+(index+1)+' 張，共 '+images.length+' 張…';
+     const im=row.querySelector('img');
+     await im.decode();
+     const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+     const x=Math.floor(im.naturalWidth*.72), width=im.naturalWidth-x, height=Math.ceil(im.naturalHeight*.35);
+     canvas.width=width*3; canvas.height=height*3;
+     ctx.drawImage(im,x,0,width,height,0,0,canvas.width,canvas.height);
+     const result=await new Promise((resolve,reject)=>{
+      const id=crypto.randomUUID();
+      const timer=setTimeout(()=>{window.removeEventListener('message',receive);reject(Error('辨識逾時，可重試或直接填價'));},40000);
+      function receive(event){
+       if(event.source!==frame.contentWindow || event.data?.id!==id)return;
+       clearTimeout(timer);window.removeEventListener('message',receive);resolve(event.data);
+      }
+      window.addEventListener('message',receive);
+      frame.contentWindow.postMessage({id,image:canvas.toDataURL('image/png')},'*');
+     });
+     if(result.error)throw Error('辨識服務無法啟動，可重試或直接填價');
+     const unique=[...new Set(result.numbers)];
+     if(unique.length===1 && result.confidence>=65){
+      price.value=unique[0]; candidates++;
+      row.querySelector('small').textContent='辨識結果，請對照照片右側確認';
+     }else row.querySelector('small').textContent='請直接核對照片右側並填價';
+    }
+    if(current())status.textContent='已提出 '+candidates+' 筆候選價格，確認後勾選要開放購買的照片。';
+   }catch(e){if(current())status.textContent=e.message;}
+   finally{frame?.remove();read.disabled=false;if(current())ocr.disabled=save.disabled=!images.length;}
+  };
+  form.onsubmit=async event=>{
+   event.preventDefault();
+   if(!current())return;
+   const prices=[...rows.children].filter(row=>row.querySelector('[name=confirmed]').checked).map(row=>({
+    id:Number(row.dataset.id),price:Number(row.querySelector('[name=price]').value),
+    series:row.querySelector('[name=series]').value,specification:row.querySelector('[name=specification]').value,
+   }));
+   if(!prices.length || prices.some(item=>!Number.isInteger(item.price) || item.price<1)){
+    status.textContent='請填入正確的特價，再勾選照片。';return;
+   }
+   const requested=batch;
+   read.disabled=save.disabled=ocr.disabled=true;
+   try{
+    const result=await api('/admin/clearance/'+batch+'/prices',{method:'PUT',body:JSON.stringify({prices})});
+    if(!current() || batch!==requested)return;
+    for(const row of rows.children){
+     if(!row.querySelector('[name=confirmed]').checked)continue;
+     row.querySelector('[name=confirmed]').checked=false;
+     row.querySelector('small').textContent='價格已儲存';
+    }
+    status.textContent='已儲存 '+result.saved+' 張。已公開的照片現在可加入購物車。';
+   }catch(e){if(current())status.textContent=e.message;}
+   finally{read.disabled=false;if(current())save.disabled=ocr.disabled=false;}
+  };
+ }
  function photoPage(clearance=false){
   const photoLimit=clearance?20:5;
   const photoProducts=products.filter(p=>/^SALE-[0-9a-f-]{36}$/i.test(p.sku)===clearance);
@@ -265,6 +383,7 @@
    finally{select.disabled=false;$('#photoFiles').disabled=false;btn.textContent=chosen.length?'重新上傳失敗照片':(publishPending?'重試公開':'上傳並公開');btn.disabled=!chosen.length&&!publishPending;photoBatchPending=uploadingPhotos=false;}
   });
   if(clearance){
+   clearancePricing(select);
    content.insertAdjacentHTML('beforeend','<section class="panel"><h3>特價批次管理</h3>'+productTable(photoProducts,true)+'</section>');
    bindEdit();
    const create=$('#newSaleBatch');
