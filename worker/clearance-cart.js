@@ -20,6 +20,26 @@ const offers = {
   'de270b75-1aa2-4f66-91c1-539a51996aba': ['2125', 590, 'L-2L', '紅／粉橘'],
   'acd57e56-b96f-4d27-ab8e-dee092f6aabc': ['2205', 590, 'L-XL', '粉／卡其'],
   'f69ec367-bece-4052-8f4c-79e4c35ee71b': ['2203', 590, 'L-XL', '黑'],
+  'c5cd26ef-0e19-442d-a0e6-e1baaa72301d': ['2217', 590, 'L-XL', '咖啡'],
+  '19fd9415-d503-4633-a630-de05eef79123': ['2218', 490, 'L-XL', '金黃'],
+  '2b1deed4-8d22-4d5e-9864-7e54b5a6b953': ['2219', 790, 'L-XL', '黑'],
+  '3c82c511-c21c-418a-ac5a-a939303e94f9': ['2220', 980, 'M-XL', '米'],
+  '2cab4f01-7566-4e57-b0cc-bc567356ea15': ['2221', 1280, 'M-XL', '深藍'],
+  '848b4f89-f645-4e1a-8f78-98dab4620ca3': ['2222', 590, 'L-2L', '黑／磚'],
+  '1883d3dc-157b-4423-8db6-568a4a63d872': ['2223', 590, 'L-XL', '黑'],
+  '397ff8a2-0191-4e69-9cff-345c1233309c': ['2224', 590, 'M-XL', '黑'],
+  '889b4f8e-bd86-400f-9f48-e1453a5f64ce': ['2225', 790, 'F', '黑／粉／紅'],
+  '1506544d-6831-4155-8fae-db1b8baa96ad': ['2226', 790, 'F', '紅／紫／卡其'],
+  '38a3d9fe-bd1c-450e-8975-1d795474d180': ['2227', 790, 'M-2L', '粉／黃／藍'],
+  'f85c6260-83bd-4e3b-96ed-7c93496bfedd': ['2228', 590, 'L-XL', '土黃／咖啡'],
+  '5d46f665-5b34-4e6a-ad36-3a9eb92625d1': ['2229', 590, 'L-XL', '黑'],
+  '648650a0-3cc1-4c3d-92ef-a3bb27b35d59': ['2230', 590, 'M-L', '咖啡'],
+  '183a979a-2b69-4c4d-9f51-63daaf7b3d7b': ['2231', 790, 'L-XL', '卡其'],
+  'fefc59a8-b5ca-4a8b-8ae5-65b39cc4a994': ['2232', 690, 'M-L', '藍'],
+  '665150dd-91e2-4b4a-ad30-2694d42711ea': ['2233', 490, 'L-XL', '粉／果綠'],
+  '43100395-3e5a-48d1-a983-637e5492c415': ['2234', 490, 'L-XL', '粉／藍／粉橘'],
+  '3c2cb1c9-443f-4f70-871b-ed1b63a81a34': ['2235', 590, 'L-XL', '咖啡／粉橘'],
+  '90a45fed-2099-447f-a054-20dd8eeabbea': ['2236', 590, 'L-XL', '紫'],
 };
 
 export function clearanceOffer(image, confirmed) {
@@ -27,10 +47,11 @@ export function clearanceOffer(image, confirmed) {
   const legacy = id && Object.hasOwn(offers, id) ? offers[id] : undefined;
   const saved = confirmed?.get(id);
   const [legacyNumber, legacyPrice, legacySize, legacyColor] = legacy || [];
-  const price = saved?.price ?? legacyPrice;
+  // Replace an invalid leading-zero OCR result only when this photo was verified.
+  const price = saved?.price > 99 ? saved.price : legacyPrice ?? saved?.price;
   if (!price) return undefined;
   const number = image.alt?.replace(/^特價照片 ?/, '') || image.alt_text?.replace(/^特價照片 ?/, '') || legacyNumber || id.slice(0, 8);
-  return {sku:'sale:' + id, name:'特價 ' + number, price, series:saved?.series ?? legacySize ?? '', specification:saved?.specification ?? legacyColor ?? ''};
+  return {sku:'sale:' + id, name:'特價 ' + number, price, series:saved?.series || legacySize || '', specification:saved?.specification || legacyColor || ''};
 }
 
 export function clearancePhotoId(path) {

@@ -241,9 +241,11 @@
       if(e.source!==parent)return;
       try{
        worker ||= await Tesseract.createWorker('eng',1,{workerPath:'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/worker.min.js',corePath:'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1',langPath:'https://tessdata.projectnaptha.com/4.0.0_fast'});
-       await worker.setParameters({tessedit_char_whitelist:'0123456789',tessedit_pageseg_mode:'11'});
-       const {data}=await worker.recognize(e.data.image);
-       parent.postMessage({id:e.data.id,numbers:data.text.match(/[0-9]{3,6}/g)||[],confidence:data.confidence},'*');
+       await worker.setParameters({tessedit_char_whitelist:'0123456789',tessedit_pageseg_mode:'7'});
+       const {data:price}=await worker.recognize(e.data.priceImage);
+       await worker.setParameters({tessedit_char_whitelist:'FSMLX2345-',tessedit_pageseg_mode:'7'});
+       const {data:size}=await worker.recognize(e.data.sizeImage);
+       parent.postMessage({id:e.data.id,price:price.text.trim(),priceConfidence:price.confidence,size:size.text.trim(),sizeConfidence:size.confidence},'*');
       }catch{parent.postMessage({id:e.data.id,error:true},'*');}
      });
     <\/script>`;
@@ -254,14 +256,20 @@
     for(const [index,row] of [...rows.children].entries()){
      if(!current() || batch!==requested)return;
      const price=row.querySelector('[name=price]');
-     if(price.value)continue;
+     const series=row.querySelector('[name=series]');
+     if(price.value && series.value)continue;
      status.textContent='正在辨識第 '+(index+1)+' 張，共 '+images.length+' 張…';
      const im=row.querySelector('img');
      await im.decode();
-     const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
-     const x=Math.floor(im.naturalWidth*.72), width=im.naturalWidth-x, height=Math.ceil(im.naturalHeight*.35);
-     canvas.width=width*3; canvas.height=height*3;
-     ctx.drawImage(im,x,0,width,height,0,0,canvas.width,canvas.height);
+     function crop(top,bottom){
+      const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d');
+      const x=Math.floor(im.naturalWidth*.70), y=Math.floor(im.naturalHeight*top);
+      const width=im.naturalWidth-x, height=Math.ceil(im.naturalHeight*bottom)-y;
+      canvas.width=width*3+30; canvas.height=height*3+30;
+      ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.drawImage(im,x,y,width,height,15,15,width*3,height*3);
+      return canvas.toDataURL('image/png');
+     }
      const result=await new Promise((resolve,reject)=>{
       const id=crypto.randomUUID();
       const timer=setTimeout(()=>{window.removeEventListener('message',receive);reject(Error('辨識逾時，可重試或直接填價'));},40000);
@@ -270,14 +278,18 @@
        clearTimeout(timer);window.removeEventListener('message',receive);resolve(event.data);
       }
       window.addEventListener('message',receive);
-      frame.contentWindow.postMessage({id,image:canvas.toDataURL('image/png')},'*');
+      frame.contentWindow.postMessage({id,priceImage:crop(.11,.25),sizeImage:crop(0,.10)},'*');
      });
      if(result.error)throw Error('辨識服務無法啟動，可重試或直接填價');
-     const unique=[...new Set(result.numbers)];
-     if(unique.length===1 && result.confidence>=65){
-      price.value=unique[0]; candidates++;
-      row.querySelector('small').textContent='辨識結果，請對照照片右側確認';
-     }else row.querySelector('small').textContent='請直接核對照片右側並填價';
+     if(!price.value && /^[1-9]\d{2,5}$/.test(result.price) && result.priceConfidence>=65){
+      price.value=result.price; candidates++;
+     }
+     const size=result.size.replace(/\s/g,'');
+     if(!series.value && /^(?:F|(?:XS|S|M|L|XL|[2-5]L)(?:-(?:S|M|L|XL|[2-5]L))?)$/.test(size) && result.sizeConfidence>=65){
+      series.value=size;
+     }
+     row.querySelector('small').textContent=price.value?'請對照照片核對價格和尺寸':'價格辨識不確定，請對照照片補上';
+
     }
     if(current())status.textContent='已提出 '+candidates+' 筆候選價格，確認後勾選要開放購買的照片。';
    }catch(e){if(current())status.textContent=e.message;}
