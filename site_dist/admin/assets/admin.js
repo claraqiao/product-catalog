@@ -193,20 +193,20 @@
  function clearancePricing(select) {
   const panel=document.createElement('section');
   panel.className='panel';
-  panel.innerHTML='<h3>批次核對特價</h3><p>選擇已上傳的批次，辨識圖片右側的價格。檢查候選價格後，勾選要開放購買的照片。</p><button type="button" data-read>載入這批照片</button> <button type="button" data-ocr disabled>辨識右側特價</button><form novalidate><button type="submit" class="primary" disabled>儲存已勾選的價格</button><div data-rows></div><button type="submit" class="primary" disabled>儲存已勾選的價格</button></form><p role="status"></p>';
+  panel.innerHTML='<h3>批次核對特價</h3><p>選擇已上傳的批次，辨識圖片右側的價格。核對價格後按「確認並儲存整批」。不確定的價格先留空。</p><button type="button" data-read>載入這批照片</button> <button type="button" data-ocr disabled>辨識右側特價</button><button type="button" class="primary" data-save disabled>確認並儲存整批</button><p role="status"></p><div data-rows></div><button type="button" class="primary" data-save disabled>確認並儲存整批</button><p data-save-status aria-hidden="true"></p>';
   content.append(panel);
-  const status=panel.querySelector('[role=status]'), rows=panel.querySelector('[data-rows]');
+  const rows=panel.querySelector('[data-rows]');
+  const setStatus=message=>panel.querySelectorAll('[role=status], [data-save-status]').forEach(node=>node.textContent=message);
   const read=panel.querySelector('[data-read]'), ocr=panel.querySelector('[data-ocr]');
-  const form=panel.querySelector('form');
-  const saveButtons=form.querySelectorAll('button');
+  const saveButtons=panel.querySelectorAll('[data-save]');
   const disableSave=disabled=>saveButtons.forEach(button=>button.disabled=disabled);
   let batch='', images=[];
   const current=()=>panel.isConnected && select.value===batch;
   select.addEventListener('change',()=>{
-   batch=''; images=[]; rows.replaceChildren(); status.textContent=''; ocr.disabled=true; disableSave(ocr.disabled);
+   batch=''; images=[]; rows.replaceChildren(); setStatus(''); ocr.disabled=true; disableSave(ocr.disabled);
   });
   read.onclick=async()=>{
-   if(!select.value){status.textContent='請先選擇特價批次。';return;}
+   if(!select.value){setStatus('請先選擇特價批次。');return;}
    batch=select.value;
    const requested=batch;
    read.disabled=ocr.disabled=true; disableSave(ocr.disabled);
@@ -218,14 +218,13 @@
     for(const im of images){
      const row=document.createElement('fieldset');
      row.dataset.id=im.id;
-     row.innerHTML='<legend>'+esc(im.name)+'</legend><img width="140" alt="'+esc(im.name)+'" src="'+esc(im.preview)+'"><label>特價（元）<input name="price" type="number" inputmode="numeric" min="1" max="1000000" value="'+esc(im.offer?.price ?? '')+'"></label><label>尺寸<input name="series" maxlength="80" value="'+esc(im.offer?.series ?? '')+'"></label><label>顏色<input name="specification" maxlength="80" value="'+esc(im.offer?.specification ?? '')+'"></label><label><input name="confirmed" type="checkbox"> 確認這張價格</label><small></small>';
+     row.innerHTML='<legend>'+esc(im.name)+'</legend><img width="140" alt="'+esc(im.name)+'" src="'+esc(im.preview)+'"><label>特價（元）<input name="price" type="number" inputmode="numeric" min="1" max="1000000" value="'+esc(im.offer?.price ?? '')+'"></label><label>尺寸<input name="series" maxlength="80" value="'+esc(im.offer?.series ?? '')+'"></label><label>顏色<input name="specification" maxlength="80" value="'+esc(im.offer?.specification ?? '')+'"></label><small></small>';
      row.querySelector('small').textContent=im.offer?'已開放購買':'尚未開放購買';
-     row.querySelector('[name=price]').oninput=()=>{row.querySelector('[name=confirmed]').checked=false;};
      rows.append(row);
     }
-    status.textContent='已載入 '+images.length+' 張照片。';
+    setStatus('已載入 '+images.length+' 張照片。');
     ocr.disabled=!images.length; disableSave(ocr.disabled);
-   }catch(e){if(current())status.textContent=e.message;}
+   }catch(e){if(current())setStatus(e.message);}
    finally{read.disabled=false;}
   };
   ocr.onclick=async()=>{
@@ -260,7 +259,7 @@
      const price=row.querySelector('[name=price]');
      const series=row.querySelector('[name=series]');
      if(price.value && series.value)continue;
-     status.textContent='正在辨識第 '+(index+1)+' 張，共 '+images.length+' 張…';
+     setStatus('正在辨識第 '+(index+1)+' 張，共 '+images.length+' 張…');
      const im=row.querySelector('img');
      await im.decode();
      function crop(top,bottom,maskPurple=false){
@@ -320,44 +319,48 @@
      row.querySelector('small').textContent=price.value?'請對照照片核對價格和尺寸':'價格辨識不確定，請對照照片補上';
 
     }
-    if(current())status.textContent='已提出 '+candidates+' 筆候選價格，確認後勾選要開放購買的照片。';
-   }catch(e){if(current())status.textContent=e.message;}
+    if(current())setStatus('已提出 '+candidates+' 筆候選價格，核對後可一次儲存整批。');
+   }catch(e){if(current())setStatus(e.message);}
    finally{frame?.remove();read.disabled=false;if(current())ocr.disabled=!images.length; disableSave(ocr.disabled);}
   };
-  form.onsubmit=async event=>{
-   event.preventDefault();
-   if(!current())return;
-   const selected=[...rows.children].filter(row=>row.querySelector('[name=confirmed]').checked);
+  async function saveBatch(){
+   if(!current() || read.disabled)return;
    const prices=[];
    const skipped=[];
-   for(const row of selected){
+   for(const row of rows.children){
     const priceInput=row.querySelector('[name=price]');
     if(!/^[1-9]\d{0,6}$/.test(priceInput.value) || Number(priceInput.value)>1000000){
      skipped.push(row.querySelector('legend').textContent);
      row.querySelector('small').textContent='尚未儲存，請補上正確的價格';
      continue;
     }
-    prices.push({id:Number(row.dataset.id),price:Number(priceInput.value),
-     series:row.querySelector('[name=series]').value,specification:row.querySelector('[name=specification]').value});
+    const item={id:Number(row.dataset.id),price:Number(priceInput.value),
+     series:row.querySelector('[name=series]').value.trim(),specification:row.querySelector('[name=specification]').value.trim()};
+    const previous=images.find(image=>image.id===item.id)?.offer;
+    if(item.price===previous?.price && item.series===(previous.series||'') && item.specification===(previous.specification||''))continue;
+    prices.push(item);
    }
    if(!prices.length){
-    status.textContent=skipped.length?'勾選的照片還沒有有效價格：'+skipped.join('、'):'請先勾選要儲存的照片。';return;
+    setStatus(skipped.length?'尚未儲存的照片需要有效價格：'+skipped.join('、'):'這批價格已經儲存，沒有新的變更。');return;
    }
-   status.textContent='正在儲存 '+prices.length+' 張照片的價格…';
+   setStatus('正在儲存 '+prices.length+' 張照片的價格…');
    const requested=batch;
    read.disabled=ocr.disabled=true; disableSave(true);
    try{
     const result=await api('/admin/clearance/'+batch+'/prices',{method:'PUT',body:JSON.stringify({prices})});
     if(!current() || batch!==requested)return;
-    for(const row of rows.children){
-     if(!prices.some(item=>item.id===Number(row.dataset.id)))continue;
-     row.querySelector('[name=confirmed]').checked=false;
-     row.querySelector('small').textContent='價格已儲存';
+    const saved=new Map(prices.map(item=>[item.id,item]));
+    for(const image of images){
+     if(saved.has(image.id)) image.offer=saved.get(image.id);
     }
-    status.textContent='已儲存 '+result.saved+' 張。已公開的照片可加入購物車。'+(skipped.length?' 下列照片尚未儲存：'+skipped.join('、'):'');
-   }catch(e){if(current())status.textContent=e.message;}
+    for(const row of rows.children){
+     if(saved.has(Number(row.dataset.id)))row.querySelector('small').textContent='價格已儲存';
+    }
+    setStatus('已儲存 '+result.saved+' 張。已公開的照片可加入購物車。'+(skipped.length?' 下列照片尚未儲存：'+skipped.join('、'):''));
+   }catch(e){if(current())setStatus(e.message);}
    finally{read.disabled=false;if(current()){ocr.disabled=false; disableSave(false);}}
-  };
+  }
+  saveButtons.forEach(button=>button.addEventListener('click',saveBatch));
  }
  function photoPage(clearance=false){
   const photoLimit=clearance?20:5;
