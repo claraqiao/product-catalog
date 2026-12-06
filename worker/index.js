@@ -1,3 +1,4 @@
+import {clearanceOffer} from './clearance-cart.js';
 import {ensureCheckoutSchema, handleCheckout} from './checkout.js';
 const COOKIE = 'catalog_admin_session';
 const SESSION_SECONDS = 8 * 60 * 60;
@@ -785,7 +786,7 @@ export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAG
   }
 
   if(path==='/catalog/settings.json'&&method==='GET'){const row=await env.DB.prepare('SELECT payload_json FROM published_catalog WHERE id=1').first();let settings={};try{settings=JSON.parse(row?.payload_json||'{}').settings||{}}catch{}const safe={};for(const k of ['site_name','site_description','brand_color','contact_text','contact_url','logo_url','noindex'])if(typeof settings[k]==='string')safe[k]=settings[k];return json(safe,200,{'cache-control':'public, max-age=60','x-robots-tag':'noindex'});}
-  if(path==='/catalog/products.json'&&method==='GET'){const row=await env.DB.prepare('SELECT payload_json FROM published_catalog WHERE id=1').first();let products=[];try{products=JSON.parse(row?.payload_json||'{"products":[]}').products||[]}catch{}products=products.map(p=>({sku:p.sku,name:p.name,clearance:isClearanceSku(p.sku),preorder:isPreorder(p),series:p.series,season:productSeason(p),keywords:p.keywords,price:p.price,category:p.category,specification:p.specification,images:(p.images||[]).map(im=>({src:im.src,thumb:im.thumb,alt:im.alt}))}));return json(products,200,{'cache-control':'public, max-age=60','x-robots-tag':'noindex'});}
+  if(path==='/catalog/products.json'&&method==='GET'){const row=await env.DB.prepare('SELECT payload_json FROM published_catalog WHERE id=1').first();let products=[];try{products=JSON.parse(row?.payload_json||'{"products":[]}').products||[]}catch{}products=products.map(p=>({sku:p.sku,name:p.name,clearance:isClearanceSku(p.sku),preorder:isPreorder(p),series:p.series,season:productSeason(p),keywords:p.keywords,price:p.price,category:p.category,specification:p.specification,images:(p.images||[]).map(im=>({src:im.src,thumb:im.thumb,alt:im.alt,...(isClearanceSku(p.sku) && {offer:clearanceOffer(im)})}))}));return json(products,200,{'cache-control':'public, max-age=60','x-robots-tag':'noindex'});}
   if(path.startsWith('/api/admin/'))return fail('Not found',404);
   if(env.ASSETS){
     if(path==='/admin'||path==='/admin/')return env.ASSETS.fetch(new Request(new URL('/admin/index.html',request.url),request));
