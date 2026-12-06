@@ -25,6 +25,25 @@
   }else bar.append(count);
   tools.hidden=true;
  }
+ if(!managerPreview && !preorder){
+  const backToTop=document.createElement('button');
+  backToTop.type='button';
+  backToTop.className='catalog-back-to-top';
+  backToTop.textContent='↑ 回頂端';
+  backToTop.hidden=true;
+  document.body.append(backToTop);
+  const target=document.querySelector(clearance?'#clearance-link':'main h1');
+  if(!clearance && target)target.tabIndex=-1;
+  const updateBackToTop=()=>{backToTop.hidden=window.scrollY<window.innerHeight*.75;};
+  window.addEventListener('scroll',updateBackToTop,{passive:true});
+  window.addEventListener('resize',updateBackToTop);
+  window.addEventListener('pageshow',updateBackToTop);
+  backToTop.addEventListener('click',()=>{
+   target?.focus({preventScroll:true});
+   window.scrollTo({top:0,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});
+  });
+  updateBackToTop();
+ }
  function recordStatistic(event){
   if(managerPreview)return;
   fetch('/catalog/statistics',{method:'POST',credentials:'omit',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify(event)}).catch(()=>{});
