@@ -235,6 +235,26 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
   gap: 10px;
   margin-bottom: 12px;
 }
+.catalog-back-to-top {
+  position: fixed;
+  z-index: 3;
+  right: calc(12px + env(safe-area-inset-right, 0px));
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid #9e6584;
+  border-radius: 999px;
+  background: #fff;
+  color: #620d2c;
+  font: inherit;
+  font-size: .875rem;
+  font-weight: 600;
+  line-height: 1.2;
+  box-shadow: 0 2px 9px #620d2c26;
+  cursor: pointer;
+}
+.catalog-back-to-top[hidden] { display: none; }
+.catalog-back-to-top:focus-visible { outline: 2px solid #620d2c; outline-offset: 2px; }
 .clearance-toolbar .count {
   min-width: 0;
   margin: 0;
@@ -349,7 +369,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
 <li><h3>特價出清與商品問題</h3><p>特價出清商品因個人喜好或想更換尺寸、顏色，恕不提供換貨。收到瑕疵品或寄錯商品，請透過官方 LINE 提供訂單編號及商品照片，我們會協助處理。</p></li>
 <li id="return-policy"><h3>網購退貨</h3><p>網購一般服飾如需退貨，請於收到商品後 7 日內退回商品，或透過官方 LINE 以文字通知我們。聯絡時請提供訂單編號。依法辦理退貨的退回運費由本店負擔。</p></li>
 <li id="store-contact"><h3>店家與客服資訊</h3><p>店名：亞緹服飾 Yati</p><p>統一編號：47657082</p><p id="store-details-placeholder">其他店家資料：請洽官方 LINE</p><dl id="store-details" hidden></dl><p>商品詢問、訂單查詢、退貨或申訴，請聯絡 <a href="https://line.me/R/ti/p/%40vhl6193e">亞緹服飾官方 LINE</a>（@vhl6193e）。</p></li>
-</ol></section><footer class="yati-footer"><p>YATI 亞緹服飾｜統一編號：47657082</p><p><a href="#shopping-guide">購物須知</a> ｜ <a href="#return-policy">退換貨說明</a> ｜ <a href="#store-contact">聯絡我們</a></p><p>© 2026 YATI 亞緹服飾</p></footer></main><div id="viewer" class="viewer" role="dialog" aria-modal="true" aria-label="商品照片檢視" hidden><button class="close" id="close" aria-label="關閉照片">×</button><button class="nav prev" id="prev" aria-label="上一張照片">‹</button><div class="view-content"><img id="large" alt=""><p id="image-error" role="status" hidden>這張照片暫時無法顯示。<button id="retry-photo" type="button">重新載入這張照片</button></p><button id="viewer-info" type="button" aria-expanded="false" aria-controls="viewer-panel">商品資訊</button><div id="viewer-panel" hidden><div id="viewer-thumbnails" class="viewer-thumbnails" aria-label="這款商品的照片"></div><div id="view-details" class="view-details" aria-live="polite"></div><div class="view-meta"><strong id="viewsku"></strong><span id="position"></span><button id="viewer-favorite" type="button" aria-pressed="false">♡ 收藏這款</button><button id="share-product" type="button" aria-label="分享這款商品">分享商品連結</button><span id="share-status" role="status" aria-live="polite"></span></div></div></div><button class="nav next" id="next" aria-label="下一張照片">›</button></div><script src="/assets/site.js?v=clearance-cart-1" defer></script><dialog id="cart-dialog" aria-labelledby="cart-title">
+</ol></section><footer class="yati-footer"><p>YATI 亞緹服飾｜統一編號：47657082</p><p><a href="#shopping-guide">購物須知</a> ｜ <a href="#return-policy">退換貨說明</a> ｜ <a href="#store-contact">聯絡我們</a></p><p>© 2026 YATI 亞緹服飾</p></footer></main><div id="viewer" class="viewer" role="dialog" aria-modal="true" aria-label="商品照片檢視" hidden><button class="close" id="close" aria-label="關閉照片">×</button><button class="nav prev" id="prev" aria-label="上一張照片">‹</button><div class="view-content"><img id="large" alt=""><p id="image-error" role="status" hidden>這張照片暫時無法顯示。<button id="retry-photo" type="button">重新載入這張照片</button></p><button id="viewer-info" type="button" aria-expanded="false" aria-controls="viewer-panel">商品資訊</button><div id="viewer-panel" hidden><div id="viewer-thumbnails" class="viewer-thumbnails" aria-label="這款商品的照片"></div><div id="view-details" class="view-details" aria-live="polite"></div><div class="view-meta"><strong id="viewsku"></strong><span id="position"></span><button id="viewer-favorite" type="button" aria-pressed="false">♡ 收藏這款</button><button id="share-product" type="button" aria-label="分享這款商品">分享商品連結</button><span id="share-status" role="status" aria-live="polite"></span></div></div></div><button class="nav next" id="next" aria-label="下一張照片">›</button></div><script src="/assets/site.js?v=catalog-back-to-top-1" defer></script><dialog id="cart-dialog" aria-labelledby="cart-title">
 <header><h2 id="cart-title">購物車</h2><form method="dialog"><button>關閉</button></form></header>
 <form id="cart-add" hidden>
 <p id="cart-product"></p>
