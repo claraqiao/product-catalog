@@ -1,3 +1,4 @@
+import {clearanceOffer} from './clearance-cart.js';
 // Mirrors the additive migration for deployments that initialize D1 through the Worker.
 const checkoutSchema = `CREATE TABLE IF NOT EXISTS checkout_settings (
   id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -110,6 +111,12 @@ export async function handleCheckout(request, env, {requireAdmin, sameOrigin, is
       const snapshot = await db.prepare('SELECT payload_json FROM published_catalog WHERE id=1').first();
       const published = JSON.parse(snapshot?.payload_json || '{}').products || [];
       const prices = new Map(published.filter(p => !isClearanceSku(p.sku) && !isPreorder(p)).map(p => [p.sku, p]));
+      for (const product of published.filter(p => isClearanceSku(p.sku))) {
+        for (const image of product.images || []) {
+          const offer = clearanceOffer(image);
+          if (offer) prices.set(offer.sku, offer);
+        }
+      }
       const lines = [];
       for (const item of data.lines) {
         const product = prices.get(item?.sku);

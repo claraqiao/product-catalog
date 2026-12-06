@@ -139,7 +139,28 @@
    img.alt='特價照片';
    button.append(img);
    button.addEventListener('click',()=>openViewer(gallery,start+offset,button,true));
-   card.append(button);
+   const actions=document.createElement('div');
+   actions.className='product-card-actions';
+   const key=image.offer?.sku || 'sale-photo:'+imageSource(image);
+   const favorite=document.createElement('button');
+   favorite.type='button';
+   favorite.className='favorite-toggle';
+   favorite.setAttribute('aria-pressed',String(favorites.has(key)));
+   favorite.textContent=favorites.has(key)?'♥ 收藏':'♡ 收藏';
+   favorite.addEventListener('click',()=>toggleFavorite(key));
+   actions.append(favorite);
+   if(!managerPreview && image.offer){
+    const price=document.createElement('span');
+    price.textContent=formatPrice(image.offer.price);
+    const add=document.createElement('button');
+    add.type='button';
+    add.className='add-cart';
+    add.hidden=true;
+    add.textContent='加入購物車';
+    add.addEventListener('click',()=>document.dispatchEvent(new CustomEvent('catalog:add-cart',{detail:image.offer})));
+    actions.append(price,add);
+   }
+   card.append(button,actions);
    fragment.append(card);
   }
   grid.append(fragment);
