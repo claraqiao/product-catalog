@@ -1,7 +1,7 @@
 (async () => {
   const $ = id => document.getElementById(id);
   const view = new URLSearchParams(location.search).get('view');
-  if (view === 'sale' || view === 'preorder' || location.pathname.startsWith('/admin')) return;
+  if (view === 'preorder' || location.pathname.startsWith('/admin')) return;
   const dialog = $('cart-dialog');
   const orderForm = $('cart-order');
   const cartKey = 'yati-cart-v1';
