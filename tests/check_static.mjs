@@ -44,7 +44,7 @@ if(!catalogCss.includes('.load-more[hidden]'))throw Error('Missing catalog pagin
 if(!catalog.includes('for(const n of [24,48])')||!catalog.includes("pageSize.addEventListener('change'"))throw Error('24/48 catalog page-size control missing');
 console.log('PASS catalog batches support 24/48 products per page');
 
-for(const token of ["'#product='+encodeURIComponent(p.sku)","decodeURIComponent(location.hash.slice(9))","window.addEventListener('popstate',syncProductLink)","window.addEventListener('hashchange',syncProductLink)","filter();syncProductLink();"]){
+for(const token of ["'#product='+encodeURIComponent(p.sku)","decodeURIComponent(location.hash.slice(9))","window.addEventListener('popstate',syncProductLink)","window.addEventListener('hashchange',syncProductLink)","filter();if(!clearance)syncProductLink();"]){
  if(!catalog.includes(token))throw Error('Missing shareable product link: '+token);
 }
 console.log('PASS shareable product SKU links and browser navigation');
