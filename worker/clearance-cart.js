@@ -22,9 +22,24 @@ const offers = {
   'f69ec367-bece-4052-8f4c-79e4c35ee71b': ['2203', 590, 'L-XL', '黑'],
 };
 
-export function clearanceOffer(image) {
-  const id = image.src?.match(/\/([a-f0-9-]{36})\.[a-z0-9]+$/i)?.[1];
-  if (!id || !Object.hasOwn(offers, id)) return undefined;
-  const [number, price, series, specification] = offers[id];
-  return {sku: 'sale:' + id, name: '特價 ' + number, price, series, specification};
+export function clearanceOffer(image, confirmed) {
+  const id = clearancePhotoId(image.src || image.display_key);
+  const legacy = id && Object.hasOwn(offers, id) ? offers[id] : undefined;
+  const saved = confirmed?.get(id);
+  const [legacyNumber, legacyPrice, legacySize, legacyColor] = legacy || [];
+  const price = saved?.price ?? legacyPrice;
+  if (!price) return undefined;
+  const number = image.alt?.replace(/^特價照片 ?/, '') || image.alt_text?.replace(/^特價照片 ?/, '') || legacyNumber || id.slice(0, 8);
+  return {sku:'sale:' + id, name:'特價 ' + number, price, series:saved?.series ?? legacySize ?? '', specification:saved?.specification ?? legacyColor ?? ''};
+}
+
+export function clearancePhotoId(path) {
+  return path?.match(/\/([a-f0-9-]{36})\.[a-z0-9]+$/i)?.[1];
+}
+
+export async function confirmedClearanceOffers(db) {
+  const {results = []} = await db.prepare(
+    "SELECT key,value FROM app_settings WHERE key >= 'sale_offer:' AND key < 'sale_offer;'"
+  ).all();
+  return new Map(results.map(row => [row.key.slice('sale_offer:'.length), JSON.parse(row.value)]));
 }

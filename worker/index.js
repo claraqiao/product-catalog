@@ -1,4 +1,4 @@
-import {clearanceOffer} from './clearance-cart.js';
+import {clearanceOffer, clearancePhotoId, confirmedClearanceOffers} from './clearance-cart.js';
 import {ensureCheckoutSchema, handleCheckout} from './checkout.js';
 const COOKIE = 'catalog_admin_session';
 const SESSION_SECONDS = 8 * 60 * 60;
@@ -706,6 +706,27 @@ export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAG
     if(recorded)return recorded.product_id===pid?json({ok:true,uploaded:1,duplicateRequest:true}):fail('上傳識別碼已被其他產品使用',409);
     let message=String(e?.message||'照片上傳失敗');const status=/容量已達|單張檔案上限|大小限制|無法壓縮/.test(message)?413:(/照片數量已達上限/.test(message)?409:500);if(status===500)message='照片暫時無法儲存，請稍後重試';return fail(message,status)}
   }
+  const pricing = path.match(/^\/api\/admin\/clearance\/(\d+)\/prices$/);
+  if (pricing && (method==='GET' || method==='PUT')) {
+   if (!await requireAdmin(request,env)) return fail('Unauthorized',401);
+   const pid=Number(pricing[1]);
+   const product=await env.DB.prepare('SELECT sku FROM products WHERE id=?').bind(pid).first();
+   if (!isClearanceSku(product?.sku)) return fail('找不到特價批次',404);
+   const {results=[]}=await env.DB.prepare('SELECT id,alt_text,display_key FROM product_images WHERE product_id=? ORDER BY sort_order,id').bind(pid).all();
+   const confirmed=await confirmedClearanceOffers(env.DB);
+   if (method==='GET') return json({images:results.map(image=>({
+    id:image.id, name:image.alt_text || '未命名照片', preview:'/api/admin/images/'+image.id+'/preview',
+    offer:clearanceOffer(image,confirmed)
+   }))});
+   const data=await body(request);
+   if (!Array.isArray(data?.prices) || !data.prices.length || data.prices.length>20) return fail('請確認最多 20 張照片的價格');
+   const images=new Map(results.map(image=>[image.id,clearancePhotoId(image.display_key)]));
+   if (new Set(data.prices.map(item=>item?.id)).size!==data.prices.length || data.prices.some(item=>!images.get(item?.id) || !Number.isSafeInteger(item.price) || item.price<1 || item.price>1000000 || typeof item.series!=='string' || typeof item.specification!=='string' || item.series.length>80 || item.specification.length>80)) return fail('請檢查照片、價格或規格，照片變更後請重新載入');
+   await env.DB.batch(data.prices.map(item=>env.DB.prepare(
+    'INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value'
+   ).bind('sale_offer:'+images.get(item.id),JSON.stringify({price:item.price,series:item.series.trim(),specification:item.specification.trim()}))));
+   return json({ok:true,saved:data.prices.length});
+  }
   const imageListMatch=path.match(/^\/api\/admin\/products\/(\d+)\/images$/);
   if(imageListMatch&&method==='GET'){
    if(!await requireAdmin(request,env))return fail('Unauthorized',401);
@@ -786,7 +807,7 @@ export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAG
   }
 
   if(path==='/catalog/settings.json'&&method==='GET'){const row=await env.DB.prepare('SELECT payload_json FROM published_catalog WHERE id=1').first();let settings={};try{settings=JSON.parse(row?.payload_json||'{}').settings||{}}catch{}const safe={};for(const k of ['site_name','site_description','brand_color','contact_text','contact_url','logo_url','noindex'])if(typeof settings[k]==='string')safe[k]=settings[k];return json(safe,200,{'cache-control':'public, max-age=60','x-robots-tag':'noindex'});}
-  if(path==='/catalog/products.json'&&method==='GET'){const row=await env.DB.prepare('SELECT payload_json FROM published_catalog WHERE id=1').first();let products=[];try{products=JSON.parse(row?.payload_json||'{"products":[]}').products||[]}catch{}products=products.map(p=>({sku:p.sku,name:p.name,clearance:isClearanceSku(p.sku),preorder:isPreorder(p),series:p.series,season:productSeason(p),keywords:p.keywords,price:p.price,category:p.category,specification:p.specification,images:(p.images||[]).map(im=>({src:im.src,thumb:im.thumb,alt:im.alt,...(isClearanceSku(p.sku) && {offer:clearanceOffer(im)})}))}));return json(products,200,{'cache-control':'public, max-age=60','x-robots-tag':'noindex'});}
+  if(path==='/catalog/products.json'&&method==='GET'){const row=await env.DB.prepare('SELECT payload_json FROM published_catalog WHERE id=1').first();let products=[];try{products=JSON.parse(row?.payload_json||'{"products":[]}').products||[]}catch{}const confirmed=await confirmedClearanceOffers(env.DB);products=products.map(p=>({sku:p.sku,name:p.name,clearance:isClearanceSku(p.sku),preorder:isPreorder(p),series:p.series,season:productSeason(p),keywords:p.keywords,price:p.price,category:p.category,specification:p.specification,images:(p.images||[]).map(im=>({src:im.src,thumb:im.thumb,alt:im.alt,...(isClearanceSku(p.sku) && {offer:clearanceOffer(im,confirmed)})}))}));return json(products,200,{'cache-control':'public, max-age=60','x-robots-tag':'noindex'});}
   if(path.startsWith('/api/admin/'))return fail('Not found',404);
   if(env.ASSETS){
     if(path==='/admin'||path==='/admin/')return env.ASSETS.fetch(new Request(new URL('/admin/index.html',request.url),request));
