@@ -412,6 +412,7 @@
   });
   $('#photoUpload').addEventListener('click',async()=>{
    const pid=select.value,btn=$('#photoUpload');if(!pid||(!chosen.length&&!publishPending)||btn.disabled||galleryMutationPending||photoBatchPending||uploadingPhotos)return;photoBatchPending=uploadingPhotos=true;btn.disabled=true;select.disabled=true;$('#photoFiles').disabled=true;try{const fresh=await refreshImages();if(fresh!==true){notify('照片清單已更新，請重新確認後再上傳');btn.disabled=false;select.disabled=false;$('#photoFiles').disabled=false;photoBatchPending=uploadingPhotos=false;return}}catch(e){notify('無法確認目前照片數量，請稍後重試：'+e.message);btn.disabled=false;select.disabled=false;$('#photoFiles').disabled=false;photoBatchPending=uploadingPhotos=false;return}if(select.value!==pid){notify('商品已變更，請重新確認照片');btn.disabled=!chosen.length&&!publishPending;select.disabled=false;$('#photoFiles').disabled=false;photoBatchPending=uploadingPhotos=false;return}if(currentImages.length+chosen.filter(file=>!uploadTokens.has(file)).length>photoLimit){notify(`這款商品已有 ${currentImages.length} 張照片，最多只能再上傳 ${Math.max(0,photoLimit-currentImages.length)} 張`);btn.disabled=false;select.disabled=false;$('#photoFiles').disabled=false;photoBatchPending=uploadingPhotos=false;return}
+   let clearancePublished=false;
    try{
    const batch=[...chosen],failed=[],errors=new Map(),shrinkTo480=shrinkUpload.checked;$('#photoProgress').style.width='0%';
    for(let i=0;i<batch.length;i++){
@@ -424,7 +425,7 @@
      const decoded=await decodePhoto(f);let display,thumb;try{display=await trialBlob(decoded.image,shrinkTo480?480:1600,.80,shrinkTo480);thumb=await trialBlob(decoded.image,480,.76);}finally{decoded.cleanup();}
      let token=uploadTokens.get(f);if(!token){token=crypto.randomUUID();uploadTokens.set(f,token)}
      const fd=new FormData();fd.append('productId',pid);fd.append('uploadToken',token);if(clearance)fd.append('sourceFilename',f.name);fd.append('original',display,clearance?f.name:`trial-${i}.${display.type==='image/jpeg'?'jpg':'webp'}`);fd.append('display',display);fd.append('thumb',thumb);
-     await xhrUpload('/api/admin/photos/upload',fd,p=>{const pct=Math.round(((i+p)/batch.length)*100);$('#photoProgress').style.width=pct+'%';$('#photoStatus').textContent=`照片上傳中：${i+1}／${batch.length}（${Math.round(p*100)}%）`});
+     await xhrUpload('/api/admin/photos/upload',fd,p=>{const pct=Math.round(((i+p)/batch.length)*100);$('#photoProgress').style.width=pct+'%';$('#photoStatus').textContent=p>=1?`已傳送第 ${i+1}／${batch.length} 張，正在等候儲存確認…`:`照片上傳中：${i+1}／${batch.length}（${Math.round(p*100)}%）`});
      uploadTokens.delete(f);
     }catch(e){failed.push(f);errors.set(f,e.message);$('#photoStatus').textContent=`${f.name} 上傳失敗：${e.message}；將保留這張供重試。`}
    }
@@ -433,22 +434,31 @@
    else{
     publishPending=true;
     $('#photoStatus').textContent='照片已上傳，正在公開商品…';
+    if(clearance)btn.textContent='正在公開照片…';
     try{
      await updatePublication(pid);
      publishPending=false;
+     clearancePublished=clearance;
      const product=products.find(p=>String(p.id)===pid);
      if(product){
       product.status='active';
       if(!publishedSkus.includes(product.sku)){publishedSkus.push(product.sku);publishedCount++}
       if(pendingSkus.includes(product.sku)){pendingSkus=pendingSkus.filter(sku=>sku!==product.sku);pendingCount--}
      }
-     $('#photoStatus').textContent='照片已上傳，商品已公開。';
+     $('#photoStatus').textContent=clearance?'本批照片已公開，可到「批次核對特價」確認價格。':'照片已上傳，商品已公開。';
      notify('商品已公開');
     }catch(e){$('#photoStatus').textContent='照片已儲存，公開未完成：'+e.message+'。請按「重試公開」。'}
    }
-   try{const refreshed=await refreshImages();if(refreshed!==true)throw Error('照片清單未能確認更新');const current=products.find(p=>String(p.id)===pid);if(current)current.photos=currentImages.length;}catch(e){notify('照片清單更新失敗，請重新選擇商品確認照片：'+e.message)}
+   try{
+    const refreshed=await refreshImages();
+    if(refreshed!==true)throw Error('照片清單未能確認更新');
+    if(clearance){
+     select.selectedOptions[0].textContent=`批次 ${pid}（${currentImages.length} 張）`;
+     if(clearancePublished)$('#photoStatus').textContent=`本批 ${currentImages.length} 張照片已公開，可到「批次核對特價」確認價格。`;
+    }
+   }catch(e){notify('照片清單更新失敗，請重新選擇商品確認照片：'+e.message)}
    }catch(e){notify('批次上傳處理中斷：'+e.message+'；請重新確認照片清單後重試');$('#photoStatus').textContent='批次處理中斷，請檢查照片清單後重試';}
-   finally{select.disabled=false;$('#photoFiles').disabled=false;btn.textContent=chosen.length?'重新上傳失敗照片':(publishPending?'重試公開':'上傳並公開');btn.disabled=!chosen.length&&!publishPending;photoBatchPending=uploadingPhotos=false;}
+   finally{select.disabled=false;$('#photoFiles').disabled=false;btn.textContent=chosen.length?'重新上傳失敗照片':(publishPending?'重試公開':clearancePublished?'本批照片已公開':'上傳並公開');btn.disabled=!chosen.length&&!publishPending;photoBatchPending=uploadingPhotos=false;}
   });
   if(clearance){
    clearancePricing(select);
