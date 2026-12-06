@@ -193,17 +193,19 @@
  function clearancePricing(select) {
   const panel=document.createElement('section');
   panel.className='panel';
-  panel.innerHTML='<h3>批次核對特價</h3><p>選擇已上傳的批次，辨識圖片右側的價格。核對價格後按「確認並儲存整批」。不確定的價格先留空。</p><button type="button" data-read>載入這批照片</button> <button type="button" data-ocr disabled>辨識右側特價</button><button type="button" class="primary" data-save disabled>確認並儲存整批</button><p role="status"></p><div data-rows></div><button type="button" class="primary" data-save disabled>確認並儲存整批</button><p data-save-status aria-hidden="true"></p>';
+  panel.innerHTML='<h3>批次核對特價</h3><p>選擇已上傳的批次，辨識圖片右側的價格。核對價格後按「確認並儲存整批」。不確定的價格先留空。</p><button type="button" data-read>載入這批照片</button> <button type="button" data-ocr disabled>辨識右側特價</button><button type="button" class="primary" data-save disabled>確認並儲存整批</button><p role="status"></p><div data-rows></div><button type="button" class="primary" data-save disabled>確認並儲存整批</button><p data-save-status></p>';
   content.append(panel);
   const rows=panel.querySelector('[data-rows]');
   const setStatus=message=>panel.querySelectorAll('[role=status], [data-save-status]').forEach(node=>node.textContent=message);
   const read=panel.querySelector('[data-read]'), ocr=panel.querySelector('[data-ocr]');
   const saveButtons=panel.querySelectorAll('[data-save]');
   const disableSave=disabled=>saveButtons.forEach(button=>button.disabled=disabled);
+  const setSaveLabel=(label='確認並儲存整批')=>saveButtons.forEach(button=>button.textContent=label);
+  rows.addEventListener('input',()=>setSaveLabel());
   let batch='', images=[];
   const current=()=>panel.isConnected && select.value===batch;
   select.addEventListener('change',()=>{
-   batch=''; images=[]; rows.replaceChildren(); setStatus(''); ocr.disabled=true; disableSave(ocr.disabled);
+   batch=''; images=[]; rows.replaceChildren(); setStatus(''); setSaveLabel(); ocr.disabled=true; disableSave(ocr.disabled);
   });
   read.onclick=async()=>{
    if(!select.value){setStatus('請先選擇特價批次。');return;}
@@ -211,6 +213,7 @@
    const requested=batch;
    read.disabled=ocr.disabled=true; disableSave(ocr.disabled);
    rows.replaceChildren();
+   setSaveLabel();
    try{
     const data=await api('/admin/clearance/'+batch+'/prices');
     if(!current() || batch!==requested)return;
@@ -230,6 +233,7 @@
   ocr.onclick=async()=>{
    const requested=batch;
    let frame;
+   setSaveLabel();
    ocr.disabled=read.disabled=true; disableSave(ocr.disabled);
    try{
     // Opaque sandbox keeps the OCR library away from the admin session.
@@ -341,14 +345,19 @@
     prices.push(item);
    }
    if(!prices.length){
+    setSaveLabel(skipped.length?'還有照片待補價':'這批價格已儲存');
     setStatus(skipped.length?'尚未儲存的照片需要有效價格：'+skipped.join('、'):'這批價格已經儲存，沒有新的變更。');return;
    }
    setStatus('正在儲存 '+prices.length+' 張照片的價格…');
    const requested=batch;
    read.disabled=ocr.disabled=true; disableSave(true);
+   setSaveLabel('正在儲存 '+prices.length+' 張…');
+   const controller=new AbortController();
+   const timeout=setTimeout(()=>controller.abort(),20000);
    try{
-    const result=await api('/admin/clearance/'+batch+'/prices',{method:'PUT',body:JSON.stringify({prices})});
+    const result=await api('/admin/clearance/'+requested+'/prices',{method:'PUT',body:JSON.stringify({prices}),signal:controller.signal});
     if(!current() || batch!==requested)return;
+    if(result.saved!==prices.length)throw Error('伺服器未確認儲存張數');
     const saved=new Map(prices.map(item=>[item.id,item]));
     for(const image of images){
      if(saved.has(image.id)) image.offer=saved.get(image.id);
@@ -356,9 +365,14 @@
     for(const row of rows.children){
      if(saved.has(Number(row.dataset.id)))row.querySelector('small').textContent='價格已儲存';
     }
+    setSaveLabel('已儲存 '+result.saved+' 張');
     setStatus('已儲存 '+result.saved+' 張。已公開的照片可加入購物車。'+(skipped.length?' 下列照片尚未儲存：'+skipped.join('、'):''));
-   }catch(e){if(current())setStatus(e.message);}
-   finally{read.disabled=false;if(current()){ocr.disabled=false; disableSave(false);}}
+   }catch(e){
+    if(current() && batch===requested){
+     setSaveLabel('重試儲存');
+     setStatus(controller.signal.aborted?'等候太久，尚未收到儲存確認。可直接按「重試儲存」。':'儲存未確認：'+e.message);
+    }
+   }finally{clearTimeout(timeout);read.disabled=false;if(current()){ocr.disabled=false; disableSave(false);}}
   }
   saveButtons.forEach(button=>button.addEventListener('click',saveBatch));
  }
