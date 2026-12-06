@@ -62,6 +62,28 @@
     show('cart-receipt');
     if (order.reported) $('cart-status').textContent = '已回報匯款，待店家核對。';
   }
+  const sizeOrder = ['XS', 'S', 'M', 'L', 'XL', '2L', '3L', '4L'];
+  function options(text) {
+    return [...new Set(String(text ?? '').split(/[\r\n,，、;；\/／]+/).map(value => value.trim()).filter(Boolean))];
+  }
+  function sizes(text) {
+    return [...new Set(options(text).flatMap(value => {
+      const match = /^([A-Z0-9]+)\s*[-–—~～至到]\s*([A-Z0-9]+)$/i.exec(value);
+      if (!match) return [value];
+      const start = sizeOrder.indexOf(match[1].toUpperCase());
+      const end = sizeOrder.indexOf(match[2].toUpperCase());
+      return start >= 0 && end >= start ? sizeOrder.slice(start, end + 1) : [value];
+    }))];
+  }
+  function setOptions(id, values, placeholder) {
+    const select = $(id);
+    select.replaceChildren();
+    select.required = values.length > 0;
+    if (values.length > 1) select.add(new Option(placeholder, ''));
+    if (!values.length) select.add(new Option('未標示', ''));
+    for (const value of values) select.add(new Option(value, value));
+    select.disabled = !values.length;
+  }
   let config;
   try { config = await api('config'); } catch { return; }
   if (!config.enabled) return;
@@ -76,16 +98,17 @@
   document.addEventListener('catalog:add-cart', event => {
     if (order) { showReceipt(); return; }
     product = event.detail;
-    $('cart-product').textContent = product.sku + ' ' + product.name +
-      (product.specification ? ' · ' + product.specification : '');
+    $('cart-product').textContent = product.sku === product.name ? product.sku : product.sku + ' ' + product.name;
     $('cart-add').reset();
+    setOptions('cart-size', sizes(product.series), '請選尺寸');
+    setOptions('cart-color', options(product.specification), '請選顏色');
     show('cart-add');
   });
   $('cart-add').addEventListener('submit', event => {
     event.preventDefault();
     if (!product) return;
     const data = new FormData(event.currentTarget);
-    const variant = String(data.get('variant')).trim();
+    const variant = [data.get('size'), data.get('color')].filter(Boolean).join('／') || '規格未標示';
     const quantity = Number(data.get('quantity'));
     const existing = lines.find(line => line.sku === product.sku && line.variant === variant);
     if (!variant || quantity + (existing?.quantity || 0) > 20 || (!existing && lines.length >= 20)) {

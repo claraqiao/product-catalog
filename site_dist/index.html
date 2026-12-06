@@ -323,7 +323,8 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
 <header><h2 id="cart-title">購物車</h2><form method="dialog"><button>關閉</button></form></header>
 <form id="cart-add" hidden>
 <p id="cart-product"></p>
-<label>尺寸／顏色<input name="variant" required maxlength="80" placeholder="例如 M、黑色，無規格可填單一款式"></label>
+<label>尺寸<select name="size" id="cart-size"></select></label>
+<label>顏色<select name="color" id="cart-color"></select></label>
 <label>數量<input name="quantity" type="number" min="1" max="20" value="1" required></label>
 <button type="submit">加入購物車</button>
 </form>
@@ -346,4 +347,4 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
 </section>
 <p id="cart-status" role="status" aria-live="polite"></p>
 </dialog>
-<script src="/assets/checkout.js" defer></script></body></html>
+<script src="/assets/checkout.js?v=product-variants-1" defer></script></body></html>
