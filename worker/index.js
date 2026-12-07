@@ -161,6 +161,27 @@ function priceStatement(db,price,productLookup){
   ON CONFLICT(key) DO UPDATE SET value=excluded.value`).bind(price,productLookup.value);
 }
 
+function updatePublishedMedia(db, snapshot, revision) {
+ const keys=new Set();
+ for(const product of snapshot.products){
+  for(const image of product.images||[]){
+   if(image.display_key!=null)keys.add(image.display_key);
+   if(image.thumb_key!=null)keys.add(image.thumb_key);
+  }
+ }
+ const desired=JSON.stringify([...keys]);
+ const published="EXISTS(SELECT 1 FROM published_catalog WHERE id=1 AND revision=?)";
+ // Keep links shared by multiple products and reconcile older indexes in the publish transaction.
+ return [
+  db.prepare(`DELETE FROM published_media
+   WHERE ${published} AND image_key NOT IN (SELECT value FROM json_each(?))`).bind(revision,desired),
+  db.prepare(`INSERT INTO published_media(image_key)
+   SELECT value FROM json_each(?) AS desired
+   WHERE ${published}
+   AND NOT EXISTS(SELECT 1 FROM published_media WHERE image_key=desired.value)`).bind(desired,revision)
+ ];
+}
+
 async function publishProduct(env,id,archive){
  const db=env.DB;
  // Read the public revision before validating the product so concurrent publishes can be retried.
@@ -185,11 +206,7 @@ async function publishProduct(env,id,archive){
    WHERE (SELECT revision FROM published_catalog WHERE id=1) IS ? AND EXISTS(SELECT 1 FROM products WHERE id=? AND sku=?)
    ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,payload_json=excluded.payload_json,created_at=CURRENT_TIMESTAMP`).bind(revision,payload,previous?.revision??null,id,product.sku),
   db.prepare(`UPDATE products SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND ${published}`).bind(archive?'archived':'active',id,revision),
-  db.prepare(`DELETE FROM published_media WHERE ${published}`).bind(revision),
-  ...['display_key','thumb_key'].map(field=>db.prepare(`INSERT OR IGNORE INTO published_media(image_key)
-   SELECT json_extract(img.value,'$.${field}') FROM json_each(?,'$.products') AS prod,
-   json_each(prod.value,'$.images') AS img
-   WHERE ${published} AND json_extract(img.value,'$.${field}') IS NOT NULL`).bind(payload,revision)),
+  ...updatePublishedMedia(db,snapshot,revision),
   db.prepare(`UPDATE publish_revisions SET status='superseded',notes='已有較新版本發布，請重新預覽'
    WHERE status='pending' AND ${published}`).bind(revision),
   db.prepare(`INSERT INTO publish_revisions(revision,status,notes,payload_json)
@@ -670,7 +687,7 @@ export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAG
    const publishedRow=await env.DB.prepare('SELECT created_at FROM published_catalog WHERE id=1').first();
    const preparedRow=await env.DB.prepare("SELECT created_at FROM publish_revisions WHERE revision=?").bind(b.revision).first();
    if(publishedRow?.created_at&&preparedRow?.created_at&&publishedRow.created_at>preparedRow.created_at)return fail('已有較新的公開版本，請重新預覽後發布',409);
-   const statements=[env.DB.prepare(`INSERT INTO published_catalog(id,revision,payload_json,created_at) VALUES(1,?,?,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,payload_json=excluded.payload_json,created_at=CURRENT_TIMESTAMP`).bind(b.revision,pending.payload_json),env.DB.prepare('DELETE FROM published_media'),env.DB.prepare(`INSERT OR IGNORE INTO published_media(image_key) SELECT json_extract(img.value,'$.display_key') FROM json_each(?,'$.products') AS prod, json_each(prod.value,'$.images') AS img WHERE json_extract(img.value,'$.display_key') IS NOT NULL`).bind(pending.payload_json),env.DB.prepare(`INSERT OR IGNORE INTO published_media(image_key) SELECT json_extract(img.value,'$.thumb_key') FROM json_each(?,'$.products') AS prod, json_each(prod.value,'$.images') AS img WHERE json_extract(img.value,'$.thumb_key') IS NOT NULL`).bind(pending.payload_json),env.DB.prepare(`UPDATE publish_revisions SET status='superseded',notes='已有較新版本發布，請重新預覽' WHERE status='pending' AND revision<>?`).bind(b.revision),env.DB.prepare(`UPDATE publish_revisions SET status='published',notes='已人工確認並發布' WHERE revision=?`).bind(b.revision),env.DB.prepare(`INSERT INTO audit_log(action,entity_type,entity_id,details) VALUES('publish','catalog',?,'管理者人工確認發布')`).bind(b.revision)];await env.DB.batch(statements);return json({ok:true,revision:b.revision,published:true})}
+   const statements=[env.DB.prepare(`INSERT INTO published_catalog(id,revision,payload_json,created_at) VALUES(1,?,?,CURRENT_TIMESTAMP) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,payload_json=excluded.payload_json,created_at=CURRENT_TIMESTAMP`).bind(b.revision,pending.payload_json),...updatePublishedMedia(env.DB,prepared,b.revision),env.DB.prepare(`UPDATE publish_revisions SET status='superseded',notes='已有較新版本發布，請重新預覽' WHERE status='pending' AND revision<>?`).bind(b.revision),env.DB.prepare(`UPDATE publish_revisions SET status='published',notes='已人工確認並發布' WHERE revision=?`).bind(b.revision),env.DB.prepare(`INSERT INTO audit_log(action,entity_type,entity_id,details) VALUES('publish','catalog',?,'管理者人工確認發布')`).bind(b.revision)];await env.DB.batch(statements);return json({ok:true,revision:b.revision,published:true})}
   if(path==='/api/admin/publish/history'&&method==='GET'){if(!await requireAdmin(request,env))return fail('Unauthorized',401);const {results=[]}=await env.DB.prepare('SELECT revision,status,created_at,notes FROM publish_revisions ORDER BY created_at DESC LIMIT 30').all();return json({revisions:results})}
   if(path==='/api/admin/photos/upload'&&method==='POST'){
    if(!await requireAdmin(request,env))return fail('Unauthorized',401);if(!env.IMAGES)return fail('照片儲存服務尚未設定',503);
