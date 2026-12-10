@@ -32,7 +32,7 @@ export async function ensureCheckoutSchema(db) {
   for (const sql of checkoutSchema) await db.prepare(sql).run();
 }
 
-const methodFees = new Map([['seven', 60], ['family', 43]]);
+const methodFees = new Map([['seven', 0], ['family', 0]]);
 const tokenPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 function field(value, max) {
@@ -102,7 +102,7 @@ export async function handleCheckout(request, env, {requireAdmin, sameOrigin, is
       if (settings?.enabled !== 1) return error('目前暫停下單，請用 LINE 聯絡店家', 503);
       const fee = methodFees.get(data.shipping);
       const customer = {name: field(data.name, 50), phone: field(data.phone, 20), store: field(data.store, 90)};
-      if (!customer.name || !/^09\d{8}$/.test(customer.phone) || !customer.store || !fee) {
+      if (!customer.name || !/^09\d{8}$/.test(customer.phone) || !customer.store || fee === undefined) {
         return error('請填寫取貨姓名、手機號碼及超商門市');
       }
       if (!Array.isArray(data.lines) || data.lines.length < 1 || data.lines.length > 20) {
