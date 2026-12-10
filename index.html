@@ -387,7 +387,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
 <label>取貨超商<select name="shipping"><option value="seven">7‑ELEVEN · 免運</option><option value="family">全家 · 免運</option></select></label>
 <label>取貨門市<input name="store" maxlength="90" required placeholder="請填門市名稱或店號"></label>
 <p>應匯總額　<output id="cart-total"></output></p>
-<div class="checkout-shopping-note"><strong>下單前請確認</strong><p>請核對商品規格、數量與取貨資料，並填寫與證件相符的本名。</p><p><strong>下單後 2 天內匯款，現貨確認入帳後 3 個工作天內寄出。</strong> 一件就免運，小七、全家皆適用。到店不用付款，請攜帶照片證件正本。需要自取請先用官方 LINE 預約。</p><a href="/#shopping-guide" target="_blank" rel="noopener">查看完整購物須知</a></div>
+<div class="checkout-shopping-note"><strong>下單前請確認</strong><p>請核對商品規格、數量與取貨資料，並填寫與證件相符的本名。</p><p><strong>下單後 2 天內匯款，現貨確認入帳後 3 個工作天內寄出。</strong> 一件就免運，小七、全家皆適用。到店不用付款，請攜帶照片證件正本。需要自取請先用官方 LINE 預約。</p><a href="/#shopping-guide" target="_blank" rel="noopener">查看完整購物須知</a> ｜ <a href="#merchant-info">店家資訊</a></div>
 <button type="submit">送出訂單</button>
 </form>
 </section>
@@ -438,6 +438,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE. */
       copy.removeAttribute('id');
       for (const element of copy.querySelectorAll('[id]')) element.removeAttribute('id');
       content.replaceChildren(copy);
+      document.getElementById('guide-save').hidden = link.hash === '#merchant-info';
       modal.showModal();
       modal.scrollTop = 0;
     });
