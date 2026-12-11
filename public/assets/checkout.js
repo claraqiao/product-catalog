@@ -4,6 +4,7 @@
   if (view === 'preorder' || location.pathname.startsWith('/admin')) return;
   const dialog = $('cart-dialog');
   const orderForm = $('cart-order');
+  const shipping = orderForm.elements.shipping;
   const cartKey = 'yati-cart-v1';
   const pendingKey = 'yati-order-token-v1';
   const receiptKey = 'yati-order-receipt-v1';
@@ -33,13 +34,14 @@
     for (const panel of ['cart-add','cart-checkout','cart-receipt']) $(panel).hidden = panel !== id;
     $('cart-status').textContent = '';
     if (!dialog.open) dialog.showModal();
+    if (id === 'cart-checkout' && lines.length) loadPickupStores();
   }
   function update() {
     save(cartKey, lines);
     const count = lines.reduce((n, line) => n + line.quantity, 0);
-    $('cart-count').textContent = count ? '(' + count + ')' : '';
+    $('cart-count').textContent = count ? String(count) : '';
     const subtotal = lines.reduce((n, line) => n + line.quantity * line.price, 0);
-    $('cart-total').textContent = money(subtotal + (count ? fees[orderForm.shipping.value] : 0));
+    $('cart-total').textContent = money(subtotal + (count ? fees[shipping.value] : 0));
     orderForm.hidden = !count;
     $('cart-lines').replaceChildren(...lines.map((line, index) => {
       const item = document.createElement('li');
@@ -84,6 +86,124 @@
     for (const value of values) select.add(new Option(value, value));
     select.disabled = !values.length;
   }
+  const pickupCity = $('pickup-city');
+  const pickupDistrict = $('pickup-district');
+  const pickupQuery = $('pickup-query');
+  const pickupStore = $('pickup-store');
+  const pickupInput = orderForm.elements.store;
+  const pickupMap = $('pickup-map');
+  const addressMap = $('pickup-address-map');
+  const collator = new Intl.Collator('zh-TW');
+  const storeMapLinks = {
+    seven: ['7‑ELEVEN', 'https://emap.pcsc.com.tw/'],
+    family: ['全家', 'https://www.family.com.tw/Marketing/storemap/'],
+  };
+  let pickupDirectory;
+  let loadingPickupStores = false;
+  let selectedStoreText = '';
+
+  function fillPickupOptions(select, choices, placeholder) {
+    select.replaceChildren(new Option(placeholder, ''));
+    for (const [value, label] of choices) select.add(new Option(label, value));
+    select.disabled = !choices.length;
+  }
+
+  function clearSelectedStore() {
+    if (selectedStoreText && pickupInput.value === selectedStoreText) pickupInput.value = '';
+    selectedStoreText = '';
+    addressMap.hidden = true;
+  }
+
+  function pickupAreas() {
+    return pickupDirectory?.[shipping.value]?.[pickupCity.value] ?? {};
+  }
+
+  function listPickupStores() {
+    const stores = pickupAreas()[pickupDistrict.value] ?? [];
+    const normalize = value => value.normalize('NFKC').replace(/台/g, '臺').replace(/\s+/g, '');
+    const query = normalize(pickupQuery.value);
+    const choices = stores.filter(row => normalize(row.join(' ')).includes(query))
+      .sort((a, b) => collator.compare(a[1], b[1]))
+      .map(([id, name, address]) => [id, `${name}｜${address}（${id}）`]);
+    const current = pickupStore.value;
+    fillPickupOptions(pickupStore, choices, pickupDistrict.value && !choices.length ? '找不到符合的門市' : '請選門市');
+    if (choices.some(([id]) => id === current)) pickupStore.value = current;
+    pickupQuery.disabled = !stores.length;
+  }
+
+  function listPickupDistricts() {
+    const options = Object.keys(pickupAreas()).sort(collator.compare).map(value => [value, value]);
+    fillPickupOptions(pickupDistrict, options, '請選鄉鎮市區');
+    pickupQuery.value = '';
+    listPickupStores();
+  }
+
+  function listPickupCities() {
+    const cities = pickupDirectory?.[shipping.value] ?? {};
+    const options = Object.keys(cities).sort(collator.compare).map(value => [value, value]);
+    fillPickupOptions(pickupCity, options, '請選縣市');
+    listPickupDistricts();
+  }
+
+  async function loadPickupStores() {
+    if (pickupDirectory || loadingPickupStores) return;
+    loadingPickupStores = true;
+    const status = $('pickup-status');
+    status.hidden = false;
+    status.textContent = '載入門市清單中…';
+    try {
+      const response = await fetch('/assets/pickup-stores.json', {signal: AbortSignal.timeout(8000)});
+      if (!response.ok) throw Error('Unable to load pickup stores');
+      const data = await response.json();
+      if (!data.seven || !data.family) throw Error('Invalid pickup store directory');
+      pickupDirectory = data;
+      listPickupCities();
+      $('pickup-filters').hidden = false;
+      $('pickup-source').hidden = false;
+      status.hidden = true;
+    } catch {
+      status.textContent = '門市清單暫時無法載入，可查詢官方地圖並填入店名或店號。';
+    } finally {
+      loadingPickupStores = false;
+    }
+  }
+
+  pickupCity.addEventListener('change', () => {
+    clearSelectedStore();
+    listPickupDistricts();
+  });
+  pickupDistrict.addEventListener('change', () => {
+    clearSelectedStore();
+    pickupQuery.value = '';
+    pickupStore.value = '';
+    listPickupStores();
+  });
+  pickupQuery.addEventListener('input', listPickupStores);
+  pickupStore.addEventListener('change', () => {
+    clearSelectedStore();
+    const row = pickupAreas()[pickupDistrict.value]?.find(([id]) => id === pickupStore.value);
+    if (!row) return;
+    const [id, name, address] = row;
+    selectedStoreText = `${name}（${id}）${address}`;
+    pickupInput.value = selectedStoreText;
+    addressMap.href = 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(address);
+    addressMap.hidden = false;
+  });
+  pickupInput.addEventListener('input', () => {
+    selectedStoreText = '';
+    pickupStore.value = '';
+    addressMap.hidden = true;
+  });
+  shipping.addEventListener('change', () => {
+    clearSelectedStore();
+    pickupInput.value = '';
+    const [label, url] = storeMapLinks[shipping.value];
+    pickupMap.href = url;
+    pickupMap.textContent = `查看 ${label} 官方門市地圖`;
+    listPickupCities();
+    update();
+  });
+
   let config;
   try { config = await api('config'); } catch { return; }
   if (!config.enabled) return;
@@ -120,7 +240,6 @@
     update();
     show('cart-checkout');
   });
-  orderForm.addEventListener('change', update);
   orderForm.addEventListener('submit', async event => {
     event.preventDefault();
     const submit = event.submitter;
