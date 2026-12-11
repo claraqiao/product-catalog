@@ -669,11 +669,13 @@
     ${list.orders.map((order,index)=>{
      const buyer=JSON.parse(order.customer);
      const items=JSON.parse(order.lines);
+     const deliveryLabel={seven:'7‑ELEVEN',family:'全家',postal:'郵局宅配到府'}[order.shipping_method];
+     const destination=order.shipping_method==='postal'?buyer.address:buyer.store;
      const amount=(order.subtotal+order.shipping_fee).toLocaleString('zh-TW');
      const next=order.status==='pending'?'paid':order.status==='paid'?'shipped':'';
      return `<article><h4>${esc(order.order_number)} ・ ${labels[order.status]}</h4>
       <p>${esc(order.placed_at)} UTC ・ NT$ ${amount}</p>
-      <p>${esc(buyer.name)} ・ ${esc(buyer.phone)} ・ ${order.shipping_method==='seven'?'7‑ELEVEN':'全家'} ${esc(buyer.store)}</p>
+      <p>${esc(buyer.name)} ・ ${esc(buyer.phone)} ・ ${esc(deliveryLabel)} ${esc(destination)}</p>
       <ul>${items.map(item=>`<li>${esc(item.sku)} ${esc(item.name)} ・ ${esc(item.variant)} × ${item.quantity}</li>`).join('')}</ul>
       <p>匯款末五碼：${esc(order.transfer_suffix||'尚未回報')}${order.tracking?' ・ 寄件編號：'+esc(order.tracking):''}</p>
       ${next?`<form data-order-index="${index}" data-next="${next}">
