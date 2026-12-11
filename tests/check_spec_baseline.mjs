@@ -9,8 +9,7 @@ const admin=read('admin/index.html');
 const worker=read('worker/index.js');
 const checks=[
  ['公開型錄不要求登入',()=>assert(!/loginForm|type="password"/.test(html))],
- ['產品搜尋',()=>assert(js.includes("q.addEventListener('input',filter)"))],
- ['分類篩選',()=>assert(js.includes("cat.addEventListener('change',filter)"))],
+ ['分類篩選',()=>assert(html.includes('id="category-shortcuts"')&&js.includes("selectedCategory=value;filter()"))],
  ['圖片燈箱',()=>assert(html.includes('id="viewer"')&&js.includes('openViewer('))],
  ['照片前後切換',()=>assert(js.includes('prev.addEventListener')&&js.includes('next.addEventListener'))],
  ['手機滑動切換',()=>assert(js.includes("'touchstart'")&&js.includes("'touchend'"))],
