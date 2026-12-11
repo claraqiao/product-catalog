@@ -122,15 +122,15 @@ const deletion=photoManager.slice(photoManager.indexOf("notify('照片已刪除'
 if(!deletion.includes('await refreshImages()')||deletion.includes('await load()'))throw Error('Deleting a photo must not reset pending uploads');
 console.log('PASS photo deletion keeps pending upload selections and updates product photo count');
 
-const uploadGuard=admin.slice(admin.indexOf("$('#photoUpload').addEventListener('click'"),admin.indexOf('const batch=[...chosen]',admin.indexOf("$('#photoUpload').addEventListener('click'")));
-if(!uploadGuard.includes('await refreshImages()')||!uploadGuard.includes('currentImages.length+chosen.filter(file=>!uploadTokens.has(file)).length>5')||!uploadGuard.includes('無法確認目前照片數量'))throw Error('Photo upload must verify fresh gallery count and fail closed');
+const uploadGuard=uploadHandler.slice(0,uploadHandler.indexOf('const batch=[...chosen]'));
+if(!uploadGuard.includes('await refreshImages()')||!uploadGuard.includes('currentImages.length+chosen.filter(file=>!uploadTokens.has(file)).length>photoLimit')||!uploadGuard.includes('無法確認目前照片數量'))throw Error('Photo upload must verify fresh gallery count and fail closed');
 console.log('PASS photo upload checks fresh gallery count and blocks when gallery cannot load');
 
-const batchStart=admin.slice(admin.indexOf("$('#photoUpload').addEventListener('click'"),admin.indexOf('const batch=[...chosen]',admin.indexOf("$('#photoUpload').addEventListener('click'")));
-if(!batchStart.includes("photoBatchPending=uploadingPhotos=true;btn.disabled=true;select.disabled=true;$('#photoFiles').disabled=true;try{const fresh=await refreshImages()")||!batchStart.includes('||btn.disabled||galleryMutationPending||photoBatchPending)return')||!batchStart.includes("btn.disabled=false;select.disabled=false;$('#photoFiles').disabled=false;photoBatchPending=uploadingPhotos=false;return"))throw Error('Photo batch must lock before asynchronous gallery check and unlock on validation failure');
+const batchStart=uploadHandler.slice(0,uploadHandler.indexOf('const batch=[...chosen]'));
+if(!batchStart.includes("photoBatchPending=uploadingPhotos=true;btn.disabled=true;select.disabled=true;$('#photoFiles').disabled=true;try{const fresh=await refreshImages()")||!batchStart.includes('||btn.disabled||galleryMutationPending||photoBatchPending||uploadingPhotos)return')||!batchStart.includes("btn.disabled=false;select.disabled=false;$('#photoFiles').disabled=false;photoBatchPending=uploadingPhotos=false;return"))throw Error('Photo batch must lock before asynchronous gallery check and unlock on validation failure');
 console.log('PASS photo upload prevents duplicate submissions during capacity checks');
 
-const photoBatchLock=admin.slice(admin.indexOf("$('#photoUpload').addEventListener('click'"),admin.indexOf('async function decodePhoto(file)'));
+const photoBatchLock=uploadHandler;
 if(!photoBatchLock.includes("select.disabled=true;$('#photoFiles').disabled=true")||!photoBatchLock.includes("select.disabled=false;$('#photoFiles').disabled=false"))throw Error('Photo batch must lock and unlock product/file selectors');
 console.log('PASS product and photo selection locked during active batch uploads');
 
@@ -148,11 +148,12 @@ if(!admin.includes('galleryRequestId=0')||!admin.includes('requestId=++galleryRe
 if(!admin.includes('if(fresh!==true)'))throw Error('Photo upload must reject stale gallery capacity checks');
 console.log('PASS out-of-order gallery requests and stale upload capacity checks are guarded');
 
-const safeGallery=admin.slice(admin.indexOf('async function refreshImages()'),admin.indexOf("select.addEventListener('change'"));
+const galleryStart=admin.indexOf('async function refreshImages()');
+const safeGallery=admin.slice(galleryStart,admin.indexOf("select.addEventListener('change'",galleryStart));
 if(!safeGallery.includes('src="${esc(im.preview)}"')||!safeGallery.includes('loading="lazy"')||!safeGallery.includes('data-delete-image="${esc(String(im.id))}"'))throw Error('Admin gallery must escape image attributes and lazy-load thumbnails');
 console.log('PASS admin gallery escapes image attributes and lazy-loads thumbnails');
 
-const galleryMutations=admin.slice(admin.indexOf('async function refreshImages()'),admin.indexOf("select.addEventListener('change'"));
+const galleryMutations=safeGallery;
 if(!admin.includes('galleryMutationPending=false')||galleryMutations.split('if(galleryMutationPending||photoBatchPending)return').length<3||galleryMutations.split('finally{galleryMutationPending=false}').length<3)throw Error('Gallery reorder/delete must serialize mutations and always release lock');
 console.log('PASS gallery reorder and delete operations serialize concurrent edits');
 
@@ -165,7 +166,7 @@ const productSwitch=admin.slice(admin.indexOf("select.addEventListener('change',
 for(const token of ["$('#photoUpload').textContent='上傳並公開'","$('#photoProgress').style.width='0%'","$('#photoStatus').textContent='請選擇照片後上傳。'"])if(!productSwitch.includes(token))throw Error('Switching products must reset photo upload UI: '+token);
 console.log('PASS switching products resets photo retry label, progress and status');
 
-const freshGallery=admin.slice(admin.indexOf('async function refreshImages()'),admin.indexOf("select.addEventListener('change'"));
+const freshGallery=safeGallery;
 if(!freshGallery.includes('return true;')||!admin.includes('if(fresh!==true)'))throw Error('Upload requires an explicitly successful current gallery response');
 console.log('PASS photo upload rejects missing or stale gallery responses');
 
@@ -175,7 +176,7 @@ if(!photoManagerInit.includes("if(f.size===0)throw Error('照片檔案是空的�
 console.log('PASS initial gallery errors handled and empty photo files rejected');
 
 const postUpload=admin.slice(admin.indexOf("const batch=[...chosen],failed=[]"),admin.indexOf('async function decodePhoto(file)'));
-if(!postUpload.includes('const refreshed=await refreshImages();if(refreshed!==true)throw Error(')||!postUpload.includes('照片清單更新失敗，請重新選擇商品確認照片'))throw Error('Photo upload must not trust a stale gallery refresh when updating product counts');
+if(!/const refreshed=await refreshImages\(\);\s*if\(refreshed!==true\)throw Error\(/.test(postUpload)||!postUpload.includes('照片清單更新失敗，請重新選擇商品確認照片'))throw Error('Photo upload must not trust a stale gallery refresh when updating product counts');
 console.log('PASS post-upload photo counts require a confirmed gallery refresh');
 
 const readiness=fs.readFileSync(new URL('tools/check_deploy_readiness.mjs',root),'utf8');
@@ -333,7 +334,7 @@ if(!admin.includes('batches>0&&unfinishedBatches===batches-1&&emptyBatches===0&&
 console.log('PASS offline backup cursor chain continuity and fail-closed verification');
 
 if(!worker.includes("if(required.every(name=>existing.has(name)))return"))throw Error('D1 schema must detect all required tables before skipping repair');
-if(!worker.includes("await ensureTrialSchema(env.DB);const required="))throw Error('Health check must initialize D1 schema');
+if(!worker.includes("await ensureTrialSchema(env.DB);await ensureCheckoutSchema(env.DB);const required="))throw Error('Health check must initialize D1 schema');
 if(!worker.includes("async delete(key){if(!allowWrites)throw Error(")||!worker.includes("await r2.delete(key);await legacy.delete(key)"))throw Error('R2 deletion must fail closed when writes are disabled and clean up both stores only when enabled');
 console.log('PASS D1 partial schema repair and R2 opt-in deletion safety');
 
