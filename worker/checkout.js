@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS checkout_orders (
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'shipped', 'cancelled')),
   lines TEXT NOT NULL,
   customer TEXT NOT NULL,
-  shipping_method TEXT NOT NULL CHECK (shipping_method IN ('seven', 'family')),
+  shipping_method TEXT NOT NULL CHECK (shipping_method IN ('seven', 'family', 'postal')),
   shipping_fee INTEGER NOT NULL,
   subtotal INTEGER NOT NULL,
   bank_name TEXT NOT NULL,
@@ -32,7 +32,12 @@ export async function ensureCheckoutSchema(db) {
   for (const sql of checkoutSchema) await db.prepare(sql).run();
 }
 
-const methodFees = new Map([['seven', 0], ['family', 0]]);
+const methodFees = new Map([['seven', 0], ['family', 0], ['postal', 0]]);
+
+async function supportsPostalDelivery(db) {
+  const table = await db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='checkout_orders'").first();
+  return table?.sql?.includes("'postal'") ?? false;
+}
 const tokenPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
 function field(value, max) {
@@ -90,7 +95,10 @@ export async function handleCheckout(request, env, {requireAdmin, sameOrigin, is
     if (admin && method === 'GET') await ensureCheckoutSchema(db);
     const config = () => db.prepare('SELECT bank_name, bank_account, enabled FROM checkout_settings WHERE id=1').first();
     if (pathname === '/api/checkout/config' && method === 'GET') {
-      return reply({enabled: (await config())?.enabled === 1, fees: Object.fromEntries(methodFees)});
+      const enabled = (await config())?.enabled === 1;
+      const fees = Object.fromEntries(methodFees);
+      if (!enabled || !await supportsPostalDelivery(db)) delete fees.postal;
+      return reply({enabled, fees});
     }
     const data = method === 'GET' ? null : await checkoutBody(request);
     if (method !== 'GET' && !data) return error('無法讀取表單內容');
@@ -101,9 +109,17 @@ export async function handleCheckout(request, env, {requireAdmin, sameOrigin, is
       const settings = await config();
       if (settings?.enabled !== 1) return error('目前暫停下單，請用 LINE 聯絡店家', 503);
       const fee = methodFees.get(data.shipping);
-      const customer = {name: field(data.name, 50), phone: field(data.phone, 20), store: field(data.store, 90)};
-      if (!customer.name || !/^09\d{8}$/.test(customer.phone) || !customer.store || fee === undefined) {
-        return error('請填寫取貨姓名、手機號碼及超商門市');
+      const postal = data.shipping === 'postal';
+      if (fee === undefined) return error('請選擇取貨方式');
+      if (postal && !await supportsPostalDelivery(db)) return error('郵局宅配暫時無法使用，請選擇超商取貨', 503);
+      const customer = {name: field(data.name, 50), phone: field(data.phone, 20)};
+      if (!customer.name || !/^09\d{8}$/.test(customer.phone)) return error('請填寫收件姓名及手機號碼');
+      if (postal) {
+        customer.address = field(data.address, 160);
+        if (!customer.address) return error('請填寫完整收件地址');
+      } else {
+        customer.store = field(data.store, 90);
+        if (!customer.store) return error('請選擇或填寫超商取貨門市');
       }
       if (!Array.isArray(data.lines) || data.lines.length < 1 || data.lines.length > 20) {
         return error('每筆可選 1 至 20 項商品');

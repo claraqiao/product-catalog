@@ -34,7 +34,7 @@
     for (const panel of ['cart-add','cart-checkout','cart-receipt']) $(panel).hidden = panel !== id;
     $('cart-status').textContent = '';
     if (!dialog.open) dialog.showModal();
-    if (id === 'cart-checkout' && lines.length) loadPickupStores();
+    if (id === 'cart-checkout' && lines.length && shipping.value !== 'postal') loadPickupStores();
   }
   function update() {
     save(cartKey, lines);
@@ -197,10 +197,18 @@
   shipping.addEventListener('change', () => {
     clearSelectedStore();
     pickupInput.value = '';
-    const [label, url] = storeMapLinks[shipping.value];
-    pickupMap.href = url;
-    pickupMap.textContent = `查看 ${label} 官方門市地圖`;
-    listPickupCities();
+    const postal = shipping.value === 'postal';
+    $('pickup-picker').hidden = postal;
+    $('pickup-picker').disabled = postal;
+    $('postal-address').hidden = !postal;
+    orderForm.elements.address.disabled = !postal;
+    if (!postal) {
+      const [label, url] = storeMapLinks[shipping.value];
+      pickupMap.href = url;
+      pickupMap.textContent = `查看 ${label} 官方門市地圖`;
+      listPickupCities();
+      loadPickupStores();
+    }
     update();
   });
 
@@ -208,6 +216,8 @@
   try { config = await api('config'); } catch { return; }
   if (!config.enabled) return;
   fees = config.fees;
+  const postalOption = shipping.querySelector('[value="postal"]');
+  postalOption.hidden = postalOption.disabled = !Object.hasOwn(fees, 'postal');
   $('open-cart').hidden = false;
   const reveal = () => {
     for (const button of document.querySelectorAll('.add-cart[hidden]')) button.hidden = false;
