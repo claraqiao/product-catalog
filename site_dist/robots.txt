@@ -1,0 +1,4 @@
+User-agent: *
+Disallow: /api/
+Disallow: /catalog/statistics
+Sitemap: https://product-catalog.clara0189.workers.dev/sitemap.xml

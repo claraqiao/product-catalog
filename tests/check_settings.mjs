@@ -38,8 +38,8 @@ assert.match(admin,/storageStatus\(\)/);
 console.log('PASS authenticated quota reporting and dashboard indicator');
 
 assert.match(worker,/headers.set\('x-robots-tag',allowIndex\?'index, follow':'noindex, nofollow'\)/);
-assert.match(worker,/settings\?\.noindex==='false'/);
-console.log('PASS public homepage indexing controlled by confirmed published settings');
+assert.match(worker,/const allowIndex=url\.origin==='https:\/\/product-catalog\.clara0189\.workers\.dev'/);
+console.log('PASS homepage indexing limited to the production origin');
 
 assert.match(site,/settings.logo_url/);
 assert.match(site,/logo.referrerPolicy='no-referrer'/);
