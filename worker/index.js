@@ -279,6 +279,13 @@ function imageStoreWithLegacyFallback(r2,db,allowWrites=false){
 }
 export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAGES:trialImages(env.DB),IMAGES_IS_TRIAL:true};else if(env.IMAGES&&env.DB)env={...env,IMAGES_R2:env.IMAGES,IMAGES:imageStoreWithLegacyFallback(env.IMAGES,env.DB,env.ALLOW_R2_WRITES==='true')};const url=new URL(request.url),path=url.pathname,method=request.method;
  try{
+  if(env.ASSETS&&(path==='/'||path==='/index.html')&&(method==='GET'||method==='HEAD')){
+   const response=await env.ASSETS.fetch(request);
+   if(!response.ok)return response;
+   const allowIndex=url.origin==='https://product-catalog.clara0189.workers.dev';
+   const headers=new Headers(response.headers);headers.set('x-robots-tag',allowIndex?'index, follow':'noindex, nofollow');
+   return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
+  }
   if(path.startsWith('/api/checkout/')||path.startsWith('/api/admin/checkout/')){
    return handleCheckout(request,env,{requireAdmin,sameOrigin,isClearanceSku,isPreorder});
   }
@@ -829,12 +836,6 @@ export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAG
   if(env.ASSETS){
     if(path==='/admin'||path==='/admin/')return env.ASSETS.fetch(new Request(new URL('/admin/index.html',request.url),request));
     const response=await env.ASSETS.fetch(request);
-    if((path==='/'||path==='/index.html')&&response.ok){
-     const row=await env.DB.prepare('SELECT payload_json FROM published_catalog WHERE id=1').first();
-     let allowIndex=false;try{allowIndex=JSON.parse(row?.payload_json||'{}').settings?.noindex==='false'}catch{}
-     const headers=new Headers(response.headers);headers.set('x-robots-tag',allowIndex?'index, follow':'noindex, nofollow');
-     return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
-    }
     return response;
    }
   return new Response('Not found',{status:404});
