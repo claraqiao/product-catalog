@@ -76,3 +76,40 @@ assert.match(accepted.headers.get('set-cookie'),/HttpOnly; Secure; SameSite=Stri
 const wrong=(password[0]==='A'?'B':'A')+password.slice(1);
 assert.equal((await login(wrong)).status,401);
 console.log('PASS generated password works through the Worker login route');
+
+// Exercise the actual HTML and sitemap routes against a published-only fixture.
+const production='https://product-catalog.clara0189.workers.dev';
+const shell=fs.readFileSync(new URL('../index.html',import.meta.url),'utf8');
+const picture=n=>({src:'/media/public/display/1/'+n+'.jpg'});
+const fixture=[
+ {sku:'101',name:'101',category:'上衣',keywords:'[[season:秋冬]]',images:[picture(1),picture(2)],internal_note:'SECRET_TEST'},
+ {sku:'102',name:'102',category:'套裝',keywords:'[[catalog:preorder]]',images:[picture(3)]},
+ {sku:'SALE-00000000-0000-0000-0000-000000000000',name:'特價照片',images:[picture(4)]},
+ {sku:'103',name:'103',category:'A&B</script>',images:[{src:'/private/a.jpg'}]}
+];
+const seoEnv={ASSETS:{fetch:async()=>new Response(shell,{headers:{etag:'old'}})},DB:{prepare(sql){
+ assert.equal(sql,'SELECT payload_json FROM published_catalog WHERE id=1');
+ return {first:async()=>({payload_json:JSON.stringify({products:fixture})})};
+}}};
+const fetchPage=(path,method='GET')=>handler.fetch(new Request(production+path,{method}),seoEnv);
+const map=await (await fetchPage('/sitemap.xml')).text();
+assert.equal((map.match(/<image:loc>/g)||[]).length,4);
+assert.doesNotMatch(map,/private|SECRET_TEST/);
+for(const query of ['', '?view=sale','?view=preorder','?category='+encodeURIComponent('上衣'),'?season='+encodeURIComponent('秋冬'),'?category='+encodeURIComponent('A&B</script>')]){
+ const loc=production+'/'+query;
+ assert.ok(map.includes('<loc>'+loc+'</loc>'));
+ const res=await fetchPage('/'+query);
+ assert.equal(res.status,200);
+ assert.equal(res.headers.get('etag'),null);
+ const content=await res.text();
+ assert.ok(content.includes('rel="canonical" href="'+loc+'"'));
+ assert.doesNotMatch(content,/SECRET_TEST|A&B<\/script>/);
+ const graph=JSON.parse(content.match(/<script type="application\/ld\+json">(.*?)<\/script>/)[1])['@graph'];
+ assert.equal(graph[1].url,loc);
+ assert.deepEqual(graph[1].image.map(x=>x.slice(-5)),query==='?view=sale'?['4.jpg']:query==='?view=preorder'?['3.jpg']:query.includes('A%26')?[]:['1.jpg','2.jpg']);
+ assert.equal(content.split('</head>')[1],shell.split('</head>')[1]);
+}
+assert.match((await fetchPage('/?category=missing')).headers.get('x-robots-tag'),/noindex/);
+assert.equal(await (await fetchPage('/','HEAD')).text(),'');
+assert.match((await handler.fetch(new Request(origin+'/'),seoEnv)).headers.get('x-robots-tag'),/noindex/);
+console.log('PASS published category pages, canonical, JSON-LD, image sitemap, preview isolation');

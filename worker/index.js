@@ -1,3 +1,4 @@
+import {collections, sitemap, searchHead} from './catalog-seo.js';
 import {clearanceOffer, clearancePhotoId, confirmedClearanceOffers} from './clearance-cart.js';
 import {ensureCheckoutSchema, handleCheckout} from './checkout.js';
 const COOKIE = 'catalog_admin_session';
@@ -279,12 +280,24 @@ function imageStoreWithLegacyFallback(r2,db,allowWrites=false){
 }
 export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAGES:trialImages(env.DB),IMAGES_IS_TRIAL:true};else if(env.IMAGES&&env.DB)env={...env,IMAGES_R2:env.IMAGES,IMAGES:imageStoreWithLegacyFallback(env.IMAGES,env.DB,env.ALLOW_R2_WRITES==='true')};const url=new URL(request.url),path=url.pathname,method=request.method;
  try{
-  if(env.ASSETS&&(path==='/'||path==='/index.html')&&(method==='GET'||method==='HEAD')){
-   const response=await env.ASSETS.fetch(request);
-   if(!response.ok)return response;
+  if(env.ASSETS && ['/', '/index.html', '/sitemap.xml'].includes(path) && ['GET','HEAD'].includes(method)){
    const allowIndex=url.origin==='https://product-catalog.clara0189.workers.dev';
+   const loadPages=()=>collections(env.DB,{isClearanceSku,isPreorder,productSeason});
+   if(path==='/sitemap.xml' && allowIndex){
+    try{return sitemap(await loadPages(),method)}
+    catch{return new Response(null,{status:503,headers:{'retry-after':'60'}})}
+   }
+   // Asset validators only identify the static shell, not this collection.
+   const response=await env.ASSETS.fetch(allowIndex?new Request(url.origin+path):request);
+   if(!response.ok)return response;
    const headers=new Headers(response.headers);headers.set('x-robots-tag',allowIndex?'index, follow':'noindex, nofollow');
-   return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
+   if(!allowIndex)return new Response(response.body,{status:response.status,statusText:response.statusText,headers});
+   for(const key of ['content-length','content-encoding','etag','last-modified','content-md5'])headers.delete(key);
+   headers.set('cache-control','public, max-age=60');
+   let html=await response.text();
+   try{html=searchHead(html,url,await loadPages(),headers)}
+   catch{headers.set('cache-control','no-store')}
+   return new Response(method==='HEAD'?null:html,{headers});
   }
   if(path.startsWith('/api/checkout/')||path.startsWith('/api/admin/checkout/')){
    return handleCheckout(request,env,{requireAdmin,sameOrigin,isClearanceSku,isPreorder});
