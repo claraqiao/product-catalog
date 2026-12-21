@@ -758,10 +758,10 @@ export default {async fetch(request,env){if(!env.IMAGES&&env.DB)env={...env,IMAG
    const data=await body(request);
    if (!Array.isArray(data?.prices) || !data.prices.length || data.prices.length>20) return fail('請確認最多 20 張照片的價格');
    const images=new Map(results.map(image=>[image.id,clearancePhotoId(image.display_key)]));
-   if (new Set(data.prices.map(item=>item?.id)).size!==data.prices.length || data.prices.some(item=>!images.get(item?.id) || !Number.isSafeInteger(item.price) || item.price<1 || item.price>1000000 || typeof item.series!=='string' || typeof item.specification!=='string' || item.series.length>80 || item.specification.length>80)) return fail('請檢查照片、價格或規格，照片變更後請重新載入');
+   if (new Set(data.prices.map(item=>item?.id)).size!==data.prices.length || data.prices.some(item=>!images.get(item?.id) || !Number.isSafeInteger(item.price) || item.price<1 || item.price>1000000 || typeof item.series!=='string' || typeof item.specification!=='string' || item.series.length>80 || item.specification.length>80 || (item.number!==undefined && (typeof item.number!=='string' || !item.number.trim() || item.number.length>80)))) return fail('請檢查照片、價格或規格，照片變更後請重新載入');
    await env.DB.batch(data.prices.map(item=>env.DB.prepare(
     'INSERT INTO app_settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value'
-   ).bind('sale_offer:'+images.get(item.id),JSON.stringify({price:item.price,series:item.series.trim(),specification:item.specification.trim()}))));
+   ).bind('sale_offer:'+images.get(item.id),JSON.stringify({price:item.price,series:item.series.trim(),specification:item.specification.trim(),number:item.number?.trim() || clearanceOffer(results.find(image=>image.id===item.id),confirmed)?.number}))));
    return json({ok:true,saved:data.prices.length});
   }
   const imageListMatch=path.match(/^\/api\/admin\/products\/(\d+)\/images$/);
