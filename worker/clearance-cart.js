@@ -70,8 +70,8 @@ export function clearanceOffer(image, confirmed) {
   // Replace an invalid leading-zero OCR result only when this photo was verified.
   const price = saved?.price > 99 ? saved.price : legacyPrice ?? saved?.price;
   if (!price) return undefined;
-  const number = image.alt?.replace(/^特價照片 ?/, '') || image.alt_text?.replace(/^特價照片 ?/, '') || legacyNumber || id.slice(0, 8);
-  return {sku:'sale:' + id, name:'特價 ' + number, price, series:saved?.series || legacySize || '', specification:saved?.specification || legacyColor || ''};
+  const number = saved?.number || image.alt?.replace(/^特價照片 ?/, '') || image.alt_text?.replace(/^特價照片 ?/, '') || legacyNumber || id.slice(0, 8);
+  return {number, sku:'sale:' + id, name:'特價 ' + number, price, series:saved?.series || legacySize || '', specification:saved?.specification || legacyColor || ''};
 }
 
 export function clearancePhotoId(path) {
