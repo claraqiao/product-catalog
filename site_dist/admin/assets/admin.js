@@ -222,7 +222,12 @@
      const row=document.createElement('fieldset');
      row.dataset.id=im.id;
      row.innerHTML='<legend>'+esc(im.name)+'</legend><img width="140" alt="'+esc(im.name)+'" src="'+esc(im.preview)+'"><label>特價（元）<input name="price" type="number" inputmode="numeric" min="1" max="1000000" value="'+esc(im.offer?.price ?? '')+'"></label><label>尺寸<input name="series" maxlength="80" value="'+esc(im.offer?.series ?? '')+'"></label><label>顏色<input name="specification" maxlength="80" value="'+esc(im.offer?.specification ?? '')+'"></label><small></small>';
+     const numberLabel=document.createElement('label'); numberLabel.textContent='商品編號'; const numberInput=document.createElement('input'); numberInput.name='number'; numberInput.maxLength=80; numberInput.value=im.offer?.number || im.name.replace(/^特價照片 ?/,''); numberLabel.append(numberInput); row.prepend(numberLabel);
      row.querySelector('small').textContent=im.offer?'已開放購買':'尚未開放購買';
+     const single=document.createElement('button');
+     single.type='button'; single.textContent='儲存這張照片';
+     single.onclick=()=>saveBatch(row);
+     row.append(single);
      rows.append(row);
     }
     setStatus('已載入 '+images.length+' 張照片。');
@@ -327,21 +332,21 @@
    }catch(e){if(current())setStatus(e.message);}
    finally{frame?.remove();read.disabled=false;if(current())ocr.disabled=!images.length; disableSave(ocr.disabled);}
   };
-  async function saveBatch(){
+  async function saveBatch(onlyRow){
    if(!current() || read.disabled)return;
    const prices=[];
    const skipped=[];
-   for(const row of rows.children){
+   for(const row of onlyRow ? [onlyRow] : rows.children){
     const priceInput=row.querySelector('[name=price]');
     if(!/^[1-9]\d{0,6}$/.test(priceInput.value) || Number(priceInput.value)>1000000){
      skipped.push(row.querySelector('legend').textContent);
      row.querySelector('small').textContent='尚未儲存，請補上正確的價格';
      continue;
     }
-    const item={id:Number(row.dataset.id),price:Number(priceInput.value),
+    const item={id:Number(row.dataset.id),price:Number(priceInput.value),number:row.querySelector('[name=number]').value.trim(),
      series:row.querySelector('[name=series]').value.trim(),specification:row.querySelector('[name=specification]').value.trim()};
     const previous=images.find(image=>image.id===item.id)?.offer;
-    if(item.price===previous?.price && item.series===(previous.series||'') && item.specification===(previous.specification||''))continue;
+    if(item.number===(previous?.number||'') && item.price===previous?.price && item.series===(previous.series||'') && item.specification===(previous.specification||''))continue;
     prices.push(item);
    }
    if(!prices.length){
@@ -374,7 +379,7 @@
     }
    }finally{clearTimeout(timeout);read.disabled=false;if(current()){ocr.disabled=false; disableSave(false);}}
   }
-  saveButtons.forEach(button=>button.addEventListener('click',saveBatch));
+  saveButtons.forEach(button=>button.addEventListener('click',()=>saveBatch()));
  }
  function photoPage(clearance=false){
   const photoLimit=clearance?20:5;
