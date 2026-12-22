@@ -67,10 +67,13 @@ export function searchHead(html, url, pages, headers) {
   }
   const canonical = base+key;
   const categories = [...new Set(page.items.map(x=>x.category).filter(Boolean))].join('、');
-  const title = page.title + (!key && categories ? '｜'+categories.slice(0,30) : '')+'｜'+brand;
+  const audience = '熟齡女裝・氣質穿搭';
+  const title = !key
+    ? audience + '｜'+(categories || '線上選購')+'｜'+brand
+    : page.title + (key.startsWith('?category=') || key.startsWith('?season=') ? '｜日常氣質穿搭' : '')+'｜'+brand;
   const description = key==='?view=sale'
-    ? '逛亞緹服飾 YATI 特價女裝出清，查看每款照片上的特價、尺寸與顏色。'
-    : '逛'+brand+' 的'+page.title+(categories && !key.startsWith('?category=')?'，選購'+categories.slice(0,65):'')+'。查看商品照片、款號、顏色與尺寸，'+(view==='preorder'?'預售款需先確認供貨。':'超商取貨或郵局宅配，一件就免運。');
+    ? '逛亞緹服飾 YATI 特價女裝出清，查看商品照片、優惠價格、尺寸與顏色，運費依官網標示。'
+    : '逛'+brand+' 的'+(!key?'熟齡女裝與日常氣質穿搭':page.title)+(categories && !key.startsWith('?category=')?'，選購'+categories.slice(0,65):'')+'。查看商品照片、款號、顏色及尺寸。'+(view==='preorder'?'預售款需先確認供貨。':'一般商品一件免運，特殊商品依官網標示。');
   const site = {'@type':'WebSite','@id':base+'#website',url:base,name:brand,alternateName:'亞緹服飾'};
   const collection = {'@type':'CollectionPage',url:canonical,name:title,description,inLanguage:'zh-Hant-TW',isPartOf:{'@id':site['@id']}};
   if(key) collection.breadcrumb = {'@type':'BreadcrumbList', itemListElement:[brand,page.title].map((name,i)=>({
