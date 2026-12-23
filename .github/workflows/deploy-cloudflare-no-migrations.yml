@@ -59,10 +59,6 @@ jobs:
               exit 1
               ;;
           esac
-          if [ "${token#\\"}" != "$token" ] || [ "${token%\\"}" != "$token" ]; then
-            echo "Cloudflare API token must not be wrapped in quotes"
-            exit 1
-          fi
           echo "::add-mask::$token"
           printf 'CLOUDFLARE_API_TOKEN=%s\n' "$token" >> "$GITHUB_ENV"
           echo "Cloudflare API token is present; whitespace normalized; character count: ${#token}"
