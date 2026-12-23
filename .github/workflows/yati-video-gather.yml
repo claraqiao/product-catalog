@@ -1,0 +1,91 @@
+name: YATI video photo gather
+on:
+  push:
+    paths:
+      - ".github/workflows/yati-video-gather.yml"
+    branches:
+      - "main"
+permissions:
+  contents: read
+jobs:
+  gather:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install image dependencies
+        run: python -m pip install requests pillow
+      - name: Download eight different photos from Drive 456
+        run: |
+          python - <<'PY'
+          import os, re, requests
+          from pathlib import Path
+          from PIL import Image, ImageOps, ImageDraw
+          from io import BytesIO
+          folder='1tqHYmbzvfsK1C1kl-7BYLPJIRVwzPaHK'
+          known=[
+            ('1DLJmw3mwhbKfl3-WmbpTTMtHC8Jq_-8K','MSVL6650.JPG'),
+            ('1MWP_mMWlziYs4LT8HkCxjN4fe3E80tNZ','2586-1.JPG'),
+            ('1QNvwElCvRbqweMJH7cErFDYq_tagtoIp','2667-2.JPG'),
+            ('1UWYjSTLXk_oim-weNzyKR1faqjJ1JtNp','2704-1.JPG'),
+            ('1IYloxYwM6Oht2c_LnBpdRYhSW7xv7qKJ','2603.JPEG'),
+            ('1AuKdvKOgxDFmOxj_hO6Eml4frirFIWxv','IMG_9178.JPG'),
+            ('1JJtYxFQYhLXlMSncZB8_kwlQJqbzj0X1','2590.JPEG'),
+          ]
+          out=Path('photos'); out.mkdir(exist_ok=True)
+          s=requests.Session()
+          def get_file(fid, name):
+            u='https://drive.google.com/uc?export=download&id='+fid
+            r=s.get(u, timeout=45); r.raise_for_status()
+            if 'text/html' in r.headers.get('content-type','') and len(r.content)<200000:
+              m=re.search(r'name="confirm" value="([^"]+)"',r.text)
+              if m:
+                r=s.get(u+'&confirm='+m.group(1),timeout=45); r.raise_for_status()
+            im=Image.open(BytesIO(r.content)); im.verify()
+            (out/name).write_bytes(r.content)
+            return True
+          good=[]
+          for fid,name in known:
+            try:
+              get_file(fid,name); good.append((fid,name))
+            except Exception as e: print('skip',name,str(e)[:180])
+          page=s.get('https://drive.google.com/drive/folders/'+folder,timeout=45)
+          page.raise_for_status()
+          html=page.text
+          pairs={}
+          for m in re.finditer(r'([A-Za-z0-9_-]{25,})',html):
+            fid=m.group(1)
+            if fid not in {x[0] for x in good} and fid not in [x[0] for x in known]:
+              pairs.setdefault(fid,'')
+          for fid in list(pairs):
+            if len(good)>=8: break
+            try:
+              name='extra_'+str(len(good)+1)+'.jpg'
+              get_file(fid,name); good.append((fid,name))
+            except Exception: pass
+          if len(good)<8:
+            raise SystemExit('Only '+str(len(good))+' readable distinct photos found in Drive folder 456')
+          # Contact sheet to inspect real product details before writing captions.
+          thumbs=[]
+          for fid,name in good[:8]:
+            im=Image.open(out/name).convert('RGB')
+            im.thumbnail((260,340))
+            tile=Image.new('RGB',(280,390),'white')
+            tile.paste(im,((280-im.width)//2,10))
+            ImageDraw.Draw(tile).text((10,360),name,fill='black')
+            thumbs.append(tile)
+          sheet=Image.new('RGB',(280*4,390*2),(235,235,235))
+          for i,t in enumerate(thumbs): sheet.paste(t,((i%4)*280,(i//4)*390))
+          sheet.save('contact-sheet.jpg',quality=90)
+          print('SELECTED_PHOTOS')
+          for i,(fid,name) in enumerate(good[:8],1): print(i,name,fid)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yati-456-photo-inspection
+          path: |
+            photos/
+            contact-sheet.jpg
+          retention-days: 2
