@@ -72,23 +72,13 @@ jobs:
         env:
           CLOUDFLARE_ACCOUNT_ID: c4761a3460010d52b8ee8a4156a826da
         run: |
-          response="$(curl --silent --show-error --write-out '\n%{http_code}' --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/tokens/verify")"
-          http_status="$(printf '%s\n' "$response" | tail -n 1)"
-          body="$(printf '%s\n' "$response" | sed '$d')"
-          printf '%s' "$body" | HTTP_STATUS="$http_status" node -e '
-            let raw = "";
-            process.stdin.on("data", chunk => raw += chunk);
-            process.stdin.on("end", () => {
-              let data;
-              try { data = JSON.parse(raw); } catch { console.log("Cloudflare token verification: invalid JSON response"); process.exit(1); }
-              console.log("Cloudflare account-token verification HTTP:", process.env.HTTP_STATUS);
-              console.log("Cloudflare token status:", data.result?.status || "not active/unknown");
-              if (process.env.HTTP_STATUS !== "200" || data.success !== true || data.result?.status !== "active") {
-                console.log("Cloudflare verification errors:", JSON.stringify(data.errors || []));
-                process.exit(1);
-              }
-            });
-          '
+          http_status="$(curl --silent --show-error --output /tmp/cf-token-verify.json --write-out '%{http_code}' --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/tokens/verify")"
+          echo "Cloudflare account-token verification HTTP: $http_status"
+          if [ "$http_status" != "200" ] || ! grep -Eq '"status"[[:space:]]*:[[:space:]]*"active"' /tmp/cf-token-verify.json; then
+            echo "Cloudflare did not confirm an active account API token."
+            exit 1
+          fi
+          echo "Cloudflare account API token verified as active."
       - name: Deploy Worker and website without running database migrations
         env:
           CLOUDFLARE_ACCOUNT_ID: c4761a3460010d52b8ee8a4156a826da
