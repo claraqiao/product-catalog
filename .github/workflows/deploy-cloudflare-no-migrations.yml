@@ -44,6 +44,20 @@ jobs:
           node tests/check_static.mjs
           node tests/check_backup.mjs
           node tests/check_settings.mjs
+      - name: Check Cloudflare token formatting without exposing it
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          node -e '
+            const t = process.env.CLOUDFLARE_API_TOKEN || "";
+            const bad = [...t].map((c, i) => ({i, cp:c.codePointAt(0)})).filter(x => x.cp < 33 || x.cp > 126);
+            console.log("Token present:", t.length > 0);
+            console.log("Token character count:", t.length);
+            console.log("Contains Bearer prefix:", /^\s*Bearer\s/i.test(t));
+            console.log("Wrapped in quotes:", (t.startsWith("\\\"") && t.endsWith("\\\"")) || (t.startsWith("\\x27") && t.endsWith("\\x27")));
+            console.log("Invalid header character positions/codepoints:", JSON.stringify(bad));
+            if (!t || bad.length || /^\s*Bearer\s/i.test(t) || (t.startsWith("\\\"") && t.endsWith("\\\"")) || (t.startsWith("\\x27") && t.endsWith("\\x27"))) process.exit(1);
+          '
       - name: Deploy Worker and website without running database migrations
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
