@@ -60,7 +60,6 @@ jobs:
           '
       - name: Deploy Worker and website without running database migrations
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: c4761a3460010d52b8ee8a4156a826da
         run: npx --yes wrangler@4 deploy
       - name: Verify deployed website and exact commit (read only)
