@@ -72,25 +72,9 @@ jobs:
         env:
           CLOUDFLARE_ACCOUNT_ID: c4761a3460010d52b8ee8a4156a826da
         run: |
-          response="$(curl --silent --show-error --write-out '\\n%{http_code}' \\
-            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \\
-            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/tokens/verify")"
-          http_status="${response##*        env:
-          CLOUDFLARE_ACCOUNT_ID: c4761a3460010d52b8ee8a4156a826da
-        run: npx --yes wrangler@4 deploy
-      - name: Verify deployed website and exact commit (read only)
-        env:
-          EXPECTED_DEPLOY_SHA: ${{ github.sha }}
-        run: node tools/check_live_site.mjs https://product-catalog.clara0189.workers.dev
-\\n'}"
-          body="${response%        env:
-          CLOUDFLARE_ACCOUNT_ID: c4761a3460010d52b8ee8a4156a826da
-        run: npx --yes wrangler@4 deploy
-      - name: Verify deployed website and exact commit (read only)
-        env:
-          EXPECTED_DEPLOY_SHA: ${{ github.sha }}
-        run: node tools/check_live_site.mjs https://product-catalog.clara0189.workers.dev
-\\n'*}"
+          response="$(curl --silent --show-error --write-out '\n%{http_code}' --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/tokens/verify")"
+          http_status="$(printf '%s\n' "$response" | tail -n 1)"
+          body="$(printf '%s\n' "$response" | sed '$d')"
           printf '%s' "$body" | HTTP_STATUS="$http_status" node -e '
             let raw = "";
             process.stdin.on("data", chunk => raw += chunk);
