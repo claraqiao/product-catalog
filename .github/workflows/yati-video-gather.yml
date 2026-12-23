@@ -33,6 +33,7 @@ jobs:
             ('1IYloxYwM6Oht2c_LnBpdRYhSW7xv7qKJ','2603.JPEG'),
             ('1AuKdvKOgxDFmOxj_hO6Eml4frirFIWxv','IMG_9178.JPG'),
             ('1JJtYxFQYhLXlMSncZB8_kwlQJqbzj0X1','2590.JPEG'),
+            ('1RpMugWbxJacVrBgNKv5c9nHhzFuNzzim','extra_8.jpg'),
           ]
           out=Path('photos'); out.mkdir(exist_ok=True)
           s=requests.Session()
@@ -51,20 +52,6 @@ jobs:
             try:
               get_file(fid,name); good.append((fid,name))
             except Exception as e: print('skip',name,str(e)[:180])
-          page=s.get('https://drive.google.com/drive/folders/'+folder,timeout=45)
-          page.raise_for_status()
-          html=page.text
-          pairs={}
-          for m in re.finditer(r'([A-Za-z0-9_-]{25,})',html):
-            fid=m.group(1)
-            if fid not in {x[0] for x in good} and fid not in [x[0] for x in known]:
-              pairs.setdefault(fid,'')
-          for fid in list(pairs):
-            if len(good)>=8: break
-            try:
-              name='extra_'+str(len(good)+1)+'.jpg'
-              get_file(fid,name); good.append((fid,name))
-            except Exception: pass
           if len(good)<8:
             raise SystemExit('Only '+str(len(good))+' readable distinct photos found in Drive folder 456')
           # Contact sheet to inspect real product details before writing captions.
