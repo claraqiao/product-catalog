@@ -62,6 +62,49 @@ jobs:
           echo "::add-mask::$token"
           printf 'CLOUDFLARE_API_TOKEN=%s\n' "$token" >> "$GITHUB_ENV"
           echo "Cloudflare API token is present; whitespace normalized; character count: ${#token}"
+          case "$token" in
+            cfat_*) echo "Token type prefix: account API token (cfat_)" ;;
+            cfut_*) echo "Token type prefix: user API token (cfut_)" ;;
+            cfoat_*) echo "Token type prefix: Wrangler OAuth token (cfoat_)" ;;
+            *) echo "Token type prefix: legacy or unrecognized" ;;
+          esac
+      - name: Verify Account API token directly with Cloudflare
+        env:
+          CLOUDFLARE_ACCOUNT_ID: c4761a3460010d52b8ee8a4156a826da
+        run: |
+          response="$(curl --silent --show-error --write-out '\\n%{http_code}' \\
+            --header "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \\
+            "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/tokens/verify")"
+          http_status="${response##*        env:
+          CLOUDFLARE_ACCOUNT_ID: c4761a3460010d52b8ee8a4156a826da
+        run: npx --yes wrangler@4 deploy
+      - name: Verify deployed website and exact commit (read only)
+        env:
+          EXPECTED_DEPLOY_SHA: ${{ github.sha }}
+        run: node tools/check_live_site.mjs https://product-catalog.clara0189.workers.dev
+\\n'}"
+          body="${response%        env:
+          CLOUDFLARE_ACCOUNT_ID: c4761a3460010d52b8ee8a4156a826da
+        run: npx --yes wrangler@4 deploy
+      - name: Verify deployed website and exact commit (read only)
+        env:
+          EXPECTED_DEPLOY_SHA: ${{ github.sha }}
+        run: node tools/check_live_site.mjs https://product-catalog.clara0189.workers.dev
+\\n'*}"
+          printf '%s' "$body" | HTTP_STATUS="$http_status" node -e '
+            let raw = "";
+            process.stdin.on("data", chunk => raw += chunk);
+            process.stdin.on("end", () => {
+              let data;
+              try { data = JSON.parse(raw); } catch { console.log("Cloudflare token verification: invalid JSON response"); process.exit(1); }
+              console.log("Cloudflare account-token verification HTTP:", process.env.HTTP_STATUS);
+              console.log("Cloudflare token status:", data.result?.status || "not active/unknown");
+              if (process.env.HTTP_STATUS !== "200" || data.success !== true || data.result?.status !== "active") {
+                console.log("Cloudflare verification errors:", JSON.stringify(data.errors || []));
+                process.exit(1);
+              }
+            });
+          '
       - name: Deploy Worker and website without running database migrations
         env:
           CLOUDFLARE_ACCOUNT_ID: c4761a3460010d52b8ee8a4156a826da
