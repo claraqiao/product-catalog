@@ -82,10 +82,86 @@ jobs:
           print('SELECTED_PHOTOS')
           for i,(fid,name) in enumerate(good[:8],1): print(i,name,fid)
           PY
+      - name: Render 20-second YATI vertical MP4
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-noto-cjk
+          python - <<'PY'
+          from PIL import Image, ImageDraw, ImageFont, ImageFilter
+          from pathlib import Path
+          import math, wave, struct, subprocess
+          photos=Path('photos')
+          items=[
+            ('MSVL6650.JPG','荷葉袖細節，酒紅色穿出柔美氣質','款號 MSVL6650'),
+            ('2586-1.JPG','焦糖棕襯衫，口袋剪裁俐落耐看','款號 2586-1'),
+            ('2667-2.JPG','蝴蝶圖案搭配撞色滾邊，清新有亮點','款號 2667-2'),
+            ('2704-1.JPG','復古橫條紋，酒紅下擺更有層次','款號 2704-1'),
+            ('2603.JPEG','趣味圖案休閒上衣，日常穿搭好搭配','款號 2603'),
+            ('IMG_9178.JPG','奶茶色寬褲，寬鬆版型自在修飾','穿搭靈感'),
+            ('2590.JPEG','灰色針織開襟，蝴蝶結與荷葉邊點綴','款號 2590'),
+            ('extra_8.jpg','紫黑印花V領上衣，低調花紋更顯氣質','穿搭靈感'),
+          ]
+          font='/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc'
+          def ft(sz): return ImageFont.truetype(font,sz)
+          colors=['#FFF0E7','#FBE8EF','#F8F0D5','#EAF1E7','#F0EAF8','#E8F1F6','#FCE9DF','#F1EDE6']
+          Path('slides').mkdir(exist_ok=True)
+          for i,(name,caption,code) in enumerate(items):
+            bg=Image.new('RGB',(720,1280),colors[i]); d=ImageDraw.Draw(bg)
+            # Soft decorative circles
+            d.ellipse((560,-90,820,170),fill='#FFFFFF')
+            d.ellipse((-110,1030,130,1270),fill='#FFFFFF')
+            d.text((48,42),'亞緹服飾',font=ft(42),fill='#542E3A')
+            d.text((50,100),'YATI  ·  DAILY STYLE',font=ft(17),fill='#80636A')
+            d.rounded_rectangle((48,150,672,1050),radius=30,fill='#FFFFFF')
+            im=Image.open(photos/name).convert('RGB')
+            im.thumbnail((570,820),Image.Resampling.LANCZOS)
+            x=(720-im.width)//2; y=170+(850-im.height)//2
+            bg.paste(im,(x,y))
+            d=ImageDraw.Draw(bg)
+            d.text((48,1080),caption,font=ft(27),fill='#382B2E',stroke_width=0)
+            d.text((50,1142),code,font=ft(19),fill='#80636A')
+            d.rounded_rectangle((48,1190,240,1245),radius=25,fill='#6D3548')
+            d.text((75,1200),'一件免運',font=ft(22),fill='#FFFFFF')
+            d.text((620,1204),f'{i+1:02d} / 08',font=ft(18),fill='#80636A',anchor='ra')
+            bg.save(f'slides/slide_{i+1:02d}.png')
+          # Original gentle, soft instrumental bed (no heavy beat).
+          sr=44100; dur=20.0
+          chords=[[261.63,329.63,392.00],[220.00,261.63,329.63],[174.61,220.00,261.63],[196.00,246.94,293.66]]
+          melody=[523.25,587.33,659.25,587.33,523.25,493.88,440.00,493.88,523.25,587.33,659.25,783.99,659.25,587.33,523.25,493.88]
+          with wave.open('music.wav','wb') as w:
+            w.setnchannels(2); w.setsampwidth(2); w.setframerate(sr)
+            block=bytearray()
+            for n in range(int(sr*dur)):
+              t=n/sr; chord=chords[int(t//2.5)%4]
+              pad=sum(math.sin(2*math.pi*f*t) for f in chord)/3*0.045
+              beat=t%0.5; mi=int(t/0.5)%len(melody)
+              pluck=math.sin(2*math.pi*melody[mi]*beat)*math.exp(-beat*5)*0.055
+              shimmer=math.sin(2*math.pi*melody[mi]*2*beat)*math.exp(-beat*7)*0.012
+              fade=min(1,t/0.8,(dur-t)/1.0)
+              v=max(-0.9,min(0.9,(pad+pluck+shimmer)*max(0,fade)))
+              sample=int(v*32767)
+              block.extend(struct.pack('<hh',sample,sample))
+              if len(block)>=65536:
+                w.writeframesraw(block); block.clear()
+            if block: w.writeframesraw(block)
+          args=['ffmpeg','-y']
+          for i in range(1,9):
+            args += ['-loop','1','-framerate','30','-t','2.75','-i',f'slides/slide_{i:02d}.png']
+          args += ['-i','music.wav']
+          chain='[0:v][1:v]xfade=transition=fade:duration=0.25:offset=2.5[v1];'
+          for i in range(2,8):
+            prev=f'v{i-1}'; nxt=f'v{i}'
+            chain += f'[{prev}][{i}:v]xfade=transition=fade:duration=0.25:offset={2.5*i}[{nxt}];'
+          chain += '[v7]format=yuv420p[vout];[8:a]afade=t=in:st=0:d=0.8,afade=t=out:st=18.8:d=1.2[aout]'
+          args += ['-filter_complex',chain,'-map','[vout]','-map','[aout]','-t','20','-r','30','-c:v','libx264','-preset','medium','-crf','22','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-movflags','+faststart','YATI_20261224.mp4']
+          subprocess.run(args,check=True)
+          print('VIDEO_READY YATI_20261224.mp4')
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: yati-456-photo-inspection
           path: |
             photos/
             contact-sheet.jpg
+            YATI_20261224.mp4
           retention-days: 2
