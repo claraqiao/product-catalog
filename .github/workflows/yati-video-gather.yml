@@ -2,7 +2,7 @@ name: YATI video photo gather
 on:
   push:
     branches:
-      - "video/yati-20261224"
+      - "video/**"
   workflow_dispatch:
 permissions:
   contents: read
