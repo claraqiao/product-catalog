@@ -1,0 +1,51 @@
+name: YATI free video render
+on:
+  push:
+    branches:
+      - temp/yati-video-20261226
+permissions:
+  contents: read
+  actions: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+      - name: Download today's eight product photos
+        run: |
+          mkdir -p work
+          urls=(
+            "https://buffer-media-uploads.s3.amazonaws.com/6b2225d1327735a80030b177/6b2e8647c7a9572452026af6"
+            "https://buffer-media-uploads.s3.amazonaws.com/6b2225d1327735a80030b177/6b2e864c514d5c2662e356b6"
+            "https://buffer-media-uploads.s3.amazonaws.com/6b2225d1327735a80030b177/6b2e864f6744d51de7452ef6"
+            "https://buffer-media-uploads.s3.amazonaws.com/6b2225d1327735a80030b177/6b2e8652514d5c2662e356bc"
+            "https://buffer-media-uploads.s3.amazonaws.com/6b2225d1327735a80030b177/6b2e86551d8c8e1d2d30ca28"
+            "https://buffer-media-uploads.s3.amazonaws.com/6b2225d1327735a80030b177/6b2e8658c070b81a60d2b08a"
+            "https://buffer-media-uploads.s3.amazonaws.com/6b2225d1327735a80030b177/6b2e865b514d5c2662e356c4"
+            "https://buffer-media-uploads.s3.amazonaws.com/6b2225d1327735a80030b177/6b2e865e514d5c2662e356c9"
+          )
+          for i in $(seq 0 7); do
+            curl -fL "${urls[$i]}" -o "work/$i.jpg"
+            file "work/$i.jpg"
+          done
+      - name: Render 20-second vertical YATI video with original music
+        run: |
+          set -e
+          mkdir -p work/clips
+          captions=("日常穿搭靈感" "簡約輪廓，輕鬆有型" "自在搭配，展現好氣色" "舒適日常，穿出自己的風格" "細節搭配，耐看又實穿" "換個單品，穿搭更多變" "輕鬆穿出俐落感" "亞緹服飾｜每日穿搭提案")
+          for i in $(seq 0 7); do
+            ffmpeg -y -loop 1 -t 2.5 -i "work/$i.jpg" -vf "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,drawbox=x=0:y=1530:w=1080:h=390:color=0x241c25@0.58:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:text='${captions[$i]}':fontcolor=white:fontsize=54:x=(w-text_w)/2:y=1650,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:text='YATI 亞緹服飾':fontcolor=0xffe6c7:fontsize=34:x=(w-text_w)/2:y=1770,format=yuv420p" -r 30 -an "work/clips/$i.mp4"
+          done
+          printf "file '%s'\n" work/clips/{0..7}.mp4 > work/list.txt
+          ffmpeg -y -f concat -safe 0 -i work/list.txt -f lavfi -i "sine=frequency=110:sample_rate=44100:duration=20" -f lavfi -i "sine=frequency=164.81:sample_rate=44100:duration=20" -f lavfi -i "sine=frequency=196:sample_rate=44100:duration=20" -f lavfi -i "anoisesrc=color=white:sample_rate=44100:duration=20" -filter_complex "[1:a]volume=0.09,lowpass=f=180[bass];[2:a]volume=0.035,lowpass=f=500[pad1];[3:a]volume=0.025,lowpass=f=700[pad2];[4:a]highpass=f=3500,lowpass=f=9000,volume='if(lt(mod(t,0.5),0.045),0.07,0)'[hat];[0:a][bass][pad1][pad2][hat]amix=inputs=5:duration=first:normalize=0,afade=t=in:st=0:d=1,afade=t=out:st=18:d=2[a]" -map 0:v -map "[a]" -t 20 -c:v libx264 -preset veryfast -crf 22 -c:a aac -b:a 160k -shortest YATI_20261226.mp4
+          ffprobe -v error -show_entries format=duration,size -of default=noprint_wrappers=1 YATI_20261226.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yati-video-20261226
+          path: YATI_20261226.mp4
+          retention-days: 2
