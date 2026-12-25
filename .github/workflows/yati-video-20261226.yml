@@ -5,20 +5,20 @@ on:
       - temp/yati-video-20261226
 permissions:
   contents: read
-  actions: read
 jobs:
   render:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Install FFmpeg
+      - name: Install FFmpeg and CJK fonts
         run: |
-          sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-noto-cjk
+          python -m pip install pillow
       - name: Download today's eight product photos
         run: |
-          mkdir -p work
+          mkdir -p photos
           urls=(
             "https://buffer-media-uploads.s3.amazonaws.com/6b2225d1327735a80030b177/6b2e8647c7a9572452026af6"
             "https://buffer-media-uploads.s3.amazonaws.com/6b2225d1327735a80030b177/6b2e864c514d5c2662e356b6"
@@ -29,23 +29,85 @@ jobs:
             "https://buffer-media-uploads.s3.amazonaws.com/6b2225d1327735a80030b177/6b2e865b514d5c2662e356c4"
             "https://buffer-media-uploads.s3.amazonaws.com/6b2225d1327735a80030b177/6b2e865e514d5c2662e356c9"
           )
-          for i in $(seq 0 7); do
-            curl -fL "${urls[$i]}" -o "work/$i.jpg"
-            file "work/$i.jpg"
-          done
-      - name: Render 20-second vertical YATI video with original music
+          for i in $(seq 0 7); do curl -fL "${urls[$i]}" -o "photos/$i.jpg"; done
+      - name: Create YATI slides and original light groove music
         run: |
-          set -e
-          mkdir -p work/clips
-          captions=("日常穿搭靈感" "簡約輪廓，輕鬆有型" "自在搭配，展現好氣色" "舒適日常，穿出自己的風格" "細節搭配，耐看又實穿" "換個單品，穿搭更多變" "輕鬆穿出俐落感" "亞緹服飾｜每日穿搭提案")
-          for i in $(seq 0 7); do
-            ffmpeg -y -loop 1 -t 2.5 -i "work/$i.jpg" -vf "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,drawbox=x=0:y=1530:w=1080:h=390:color=0x241c25@0.58:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:text='${captions[$i]}':fontcolor=white:fontsize=54:x=(w-text_w)/2:y=1650,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:text='YATI 亞緹服飾':fontcolor=0xffe6c7:fontsize=34:x=(w-text_w)/2:y=1770,format=yuv420p" -r 30 -an "work/clips/$i.mp4"
-          done
-          printf "file '%s'\n" work/clips/{0..7}.mp4 > work/list.txt
-          ffmpeg -y -f concat -safe 0 -i work/list.txt -f lavfi -i "sine=frequency=110:sample_rate=44100:duration=20" -f lavfi -i "sine=frequency=164.81:sample_rate=44100:duration=20" -f lavfi -i "sine=frequency=196:sample_rate=44100:duration=20" -f lavfi -i "anoisesrc=color=white:sample_rate=44100:duration=20" -filter_complex "[1:a]volume=0.09,lowpass=f=180[bass];[2:a]volume=0.035,lowpass=f=500[pad1];[3:a]volume=0.025,lowpass=f=700[pad2];[4:a]highpass=f=3500,lowpass=f=9000,volume='if(lt(mod(t,0.5),0.045),0.07,0)'[hat];[0:a][bass][pad1][pad2][hat]amix=inputs=5:duration=first:normalize=0,afade=t=in:st=0:d=1,afade=t=out:st=18:d=2[a]" -map 0:v -map "[a]" -t 20 -c:v libx264 -preset veryfast -crf 22 -c:a aac -b:a 160k -shortest YATI_20261226.mp4
+          python - <<'PY'
+          from PIL import Image, ImageDraw, ImageFont
+          from pathlib import Path
+          import math, wave, struct
+          out=Path('slides'); out.mkdir(exist_ok=True)
+          font='/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc'
+          def ft(n): return ImageFont.truetype(font,n)
+          captions=[
+            '日常穿搭靈感，輕鬆展現好品味',
+            '簡約搭配，穿出俐落自在感',
+            '衣櫥裡值得收藏的日常選擇',
+            '自在舒適，陪你迎接每一天',
+            '換個搭配，展現不同風格',
+            '細節點綴，讓造型更有層次',
+            '輕鬆穿搭，天天都有新鮮感',
+            '亞緹服飾｜每日穿搭提案'
+          ]
+          colors=['#FFF0E7','#FBE8EF','#F8F0D5','#EAF1E7','#F0EAF8','#E8F1F6','#FCE9DF','#F1EDE6']
+          for i in range(8):
+            bg=Image.new('RGB',(720,1280),colors[i]); d=ImageDraw.Draw(bg)
+            d.ellipse((555,-80,820,185),fill='#FFFFFF')
+            d.ellipse((-100,1040,150,1290),fill='#FFFFFF')
+            d.text((48,35),'亞緹服飾',font=ft(42),fill='#542E3A')
+            d.text((50,94),'YATI  ·  DAILY STYLE',font=ft(17),fill='#80636A')
+            d.rounded_rectangle((38,145,682,1045),radius=30,fill='#FFFFFF')
+            im=Image.open(f'photos/{i}.jpg').convert('RGB')
+            im.thumbnail((590,850),Image.Resampling.LANCZOS)
+            x=(720-im.width)//2; y=165+(850-im.height)//2
+            bg.paste(im,(x,y))
+            d=ImageDraw.Draw(bg)
+            d.text((48,1080),captions[i],font=ft(25),fill='#382B2E')
+            d.text((50,1140),f'款式編號  {["2717","2697","2577","2630","IMG_9180","2628-1","2577-2","2602-1"][i]}',font=ft(19),fill='#80636A')
+            d.rounded_rectangle((48,1190,240,1245),radius=25,fill='#6D3548')
+            d.text((75,1200),'一件免運',font=ft(22),fill='#FFFFFF')
+            d.text((620,1204),f'{i+1:02d} / 08',font=ft(18),fill='#80636A',anchor='ra')
+            bg.save(out/f'slide_{i+1:02d}.png')
+          # Original instrumental: mellow bass groove, soft kick/snare and restrained hi-hat.
+          sr=44100; dur=20.0
+          chords=[[130.81,164.81,196.00],[110.00,130.81,164.81],[87.31,110.00,130.81],[98.00,123.47,146.83]]
+          bassline=[65.41,73.42,82.41,73.42,55.00,65.41,73.42,65.41]
+          with wave.open('music.wav','wb') as w:
+            w.setnchannels(2); w.setsampwidth(2); w.setframerate(sr)
+            block=bytearray()
+            for n in range(int(sr*dur)):
+              t=n/sr; beat=t%0.5; step=int(t/0.5)
+              chord=chords[int(t//2.5)%4]
+              pad=sum(math.sin(2*math.pi*f*t) for f in chord)/3*0.035
+              bass=math.sin(2*math.pi*bassline[step%8]*t)*math.exp(-beat*3.0)*0.10
+              kick=math.sin(2*math.pi*(48+30*math.exp(-beat*28))*t)*math.exp(-beat*18)*0.18 if beat<0.18 else 0
+              snarebeat=(t+0.25)%1.0
+              snare=(math.sin(2*math.pi*180*t)+math.sin(2*math.pi*240*t))*math.exp(-snarebeat*24)*0.025 if snarebeat<0.12 else 0
+              # soft high-frequency shaker, never bell-like
+              hatbeat=t%0.25
+              noise=((math.sin(n*12.9898)*43758.5453)%1.0-0.5)
+              hat=noise*math.exp(-hatbeat*55)*0.012 if hatbeat<0.06 else 0
+              fade=min(1,t/0.8,(dur-t)/1.0)
+              v=max(-0.85,min(0.85,(pad+bass+kick+snare+hat)*max(0,fade)))
+              sample=int(v*32767); block.extend(struct.pack('<hh',sample,sample))
+              if len(block)>=65536: w.writeframesraw(block); block.clear()
+            if block: w.writeframesraw(block)
+          PY
+      - name: Render and verify 20-second vertical MP4
+        run: |
+          args=(ffmpeg -y)
+          for i in $(seq 1 8); do args+=(-loop 1 -framerate 30 -t 2.75 -i "slides/slide_$(printf '%02d' $i).png"); done
+          args+=(-i music.wav)
+          chain='[0:v][1:v]xfade=transition=fade:duration=0.25:offset=2.5[v1];'
+          for i in $(seq 2 7); do prev=$((i-1)); chain+="[v$prev][$i:v]xfade=transition=fade:duration=0.25:offset=$((i*2+1))[v$i];"; done
+          chain+='[v7]format=yuv420p[vout];[8:a]afade=t=in:st=0:d=0.8,afade=t=out:st=18.8:d=1.2[aout]'
+          args+=(-filter_complex "$chain" -map '[vout]' -map '[aout]' -t 20 -r 30 -c:v libx264 -preset veryfast -crf 22 -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart YATI_20261226.mp4)
+          "${args[@]}"
           ffprobe -v error -show_entries format=duration,size -of default=noprint_wrappers=1 YATI_20261226.mp4
       - uses: actions/upload-artifact@v4
         with:
           name: yati-video-20261226
-          path: YATI_20261226.mp4
+          path: |
+            YATI_20261226.mp4
+            slides/
           retention-days: 2
