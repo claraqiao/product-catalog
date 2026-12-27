@@ -26,7 +26,7 @@ jobs:
           from PIL import Image
           from functools import cmp_to_key
 
-          endpoint = "https://script.google.com/macros/s/AKfycbxWs4yB6G-c3DILmSmE5Bu5-Q4JPCc4zv3mc6sCIKIkAgfIsoWo2_Vp-denXI9W5XC/exec"
+          endpoint = "https://script.google.com/macros/s/AKfycbxWs4yB6G-c3cDILmSmE5Bu5-Q4JPCc4zv3mc6sCIKIkAgfIsoWo2_Vp-denXI9W5XC/exec"
           folder_id = "1tqHYmbzvfsK1C1kl-7BYLPJIRVwzPaHK"
           response = requests.get(endpoint, timeout=60)
           response.raise_for_status()
