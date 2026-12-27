@@ -38,7 +38,7 @@ jobs:
           ids = [x.get("id","") for x in selected]
           if not all(names) or not all(ids) or len(set(ids)) != 6:
               raise SystemExit("STOP: missing filename/ID or duplicate image IDs in batch")
-          if selected[0].get("name","").startswith("2572") is False and not payload.get("isFirstBatch"):
+          if selected[0].get("name","").startswith("2572") is False and payload.get("isFirstBatch"):
               raise SystemExit("STOP: first batch must begin at 2572")
           print("DRIVE_456_TOTAL", payload.get("count"))
           print("SEQUENTIAL_BATCH", json.dumps(names, ensure_ascii=False))
