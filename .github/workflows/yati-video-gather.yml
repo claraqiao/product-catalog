@@ -17,101 +17,101 @@ jobs:
           python-version: "3.11"
       - name: Install image dependencies
         run: python -m pip install requests pillow
-      - name: Download eight different photos from Drive 456
+      - name: Download first eight photos by ascending filename from Drive 456
         run: |
           python - <<'PY'
-          import os, re, requests
+          import json, re, requests
           from pathlib import Path
-          from PIL import Image, ImageOps, ImageDraw
           from io import BytesIO
-          folder='1tqHYmbzvfsK1C1kl-7BYLPJIRVwzPaHK'
-          known=[
-            ('1DLJmw3mwhbKfl3-WmbpTTMtHC8Jq_-8K','MSVL6650.JPG'),
-            ('1MWP_mMWlziYs4LT8HkCxjN4fe3E80tNZ','2586-1.JPG'),
-            ('1QNvwElCvRbqweMJH7cErFDYq_tagtoIp','2667-2.JPG'),
-            ('1UWYjSTLXk_oim-weNzyKR1faqjJ1JtNp','2704-1.JPG'),
-            ('1IYloxYwM6Oht2c_LnBpdRYhSW7xv7qKJ','2603.JPEG'),
-            ('1AuKdvKOgxDFmOxj_hO6Eml4frirFIWxv','IMG_9178.JPG'),
-            ('1JJtYxFQYhLXlMSncZB8_kwlQJqbzj0X1','2590.JPEG'),
-            ('1RpMugWbxJacVrBgNKv5c9nHhzFuNzzim','extra_8.jpg'),
-          ]
-          out=Path('photos'); out.mkdir(exist_ok=True)
-          s=requests.Session()
-          def get_file(fid, name):
-            u='https://drive.google.com/uc?export=download&id='+fid
-            r=s.get(u, timeout=45); r.raise_for_status()
-            if 'text/html' in r.headers.get('content-type','') and len(r.content)<200000:
-              m=re.search(r'name="confirm" value="([^"]+)"',r.text)
-              if m:
-                r=s.get(u+'&confirm='+m.group(1),timeout=45); r.raise_for_status()
-            im=Image.open(BytesIO(r.content)); im.verify()
-            (out/name).write_bytes(r.content)
-            return True
-          good=[]
-          for fid,name in known:
-            try:
-              get_file(fid,name); good.append((fid,name))
-            except Exception as e: print('skip',name,str(e)[:180])
-          if len(good)<8:
-            raise SystemExit('Only '+str(len(good))+' readable distinct photos found in Drive folder 456')
-          # Contact sheet to inspect real product details before writing captions.
-          thumbs=[]
-          for fid,name in good[:8]:
-            im=Image.open(out/name).convert('RGB')
-            im.thumbnail((260,340))
-            tile=Image.new('RGB',(280,390),'white')
-            tile.paste(im,((280-im.width)//2,10))
-            ImageDraw.Draw(tile).text((10,360),name,fill='black')
-            thumbs.append(tile)
-          sheet=Image.new('RGB',(280*4,390*2),(235,235,235))
-          for i,t in enumerate(thumbs): sheet.paste(t,((i%4)*280,(i//4)*390))
-          sheet.save('contact-sheet.jpg',quality=90)
-          print('SELECTED_PHOTOS')
-          for i,(fid,name) in enumerate(good[:8],1): print(i,name,fid)
+          from PIL import Image
+          from functools import cmp_to_key
+
+          endpoint = "https://script.google.com/macros/s/AKfycbxWs4yB6G-c3DILmSmE5Bu5-Q4JPCc4zv3mc6sCIKIkAgfIsoWo2_Vp-denXI9W5XC/exec"
+          folder_id = "1tqHYmbzvfsK1C1kl-7BYLPJIRVwzPaHK"
+          response = requests.get(endpoint, timeout=60)
+          response.raise_for_status()
+          payload = response.json()
+
+          def walk(value):
+              if isinstance(value, dict):
+                  yield value
+                  for v in value.values():
+                      yield from walk(v)
+              elif isinstance(value, list):
+                  for v in value:
+                      yield from walk(v)
+
+          candidates = {}
+          for obj in walk(payload):
+              name = obj.get("name") or obj.get("filename") or obj.get("fileName")
+              fid = obj.get("id") or obj.get("fileId") or obj.get("file_id")
+              if not isinstance(name, str) or not isinstance(fid, str):
+                  continue
+              if not re.search(r"\.(jpe?g|png|webp|heic)$", name, re.I):
+                  continue
+              candidates[fid] = {"id": fid, "name": name}
+
+          if len(candidates) < 8:
+              raise SystemExit("Drive 456 Apps Script did not return at least 8 image files with names and IDs; keys=" + str(list(payload) if isinstance(payload, dict) else type(payload).__name__))
+
+          def natural_key(s):
+              return [int(x) if x.isdigit() else x.casefold() for x in re.split(r"(\d+)", s)]
+          selected = sorted(candidates.values(), key=lambda x: natural_key(x["name"]))[:8]
+          out = Path("photos")
+          out.mkdir(exist_ok=True)
+          session = requests.Session()
+          for index, item in enumerate(selected, 1):
+              fid, name = item["id"], item["name"]
+              url = "https://drive.google.com/uc?export=download&id=" + fid
+              r = session.get(url, timeout=60)
+              r.raise_for_status()
+              if "text/html" in r.headers.get("content-type", "") and len(r.content) < 200000:
+                  m = re.search(r'name="confirm" value="([^"]+)"', r.text)
+                  if m:
+                      r = session.get(url + "&confirm=" + m.group(1), timeout=60)
+                      r.raise_for_status()
+              data = r.content
+              im = Image.open(BytesIO(data))
+              im.verify()
+              safe = re.sub(r"[^A-Za-z0-9._-]+", "_", name)
+              (out / f"{index:02d}_{safe}").write_bytes(data)
+              item["local"] = f"{index:02d}_{safe}"
+              print(f"SELECTED {index}: {name} ({fid})")
+          Path("selected_photos.json").write_text(json.dumps(selected, ensure_ascii=False, indent=2))
+          print("SUCCESS: selected exactly the first 8 images in ascending natural filename order from Drive 456.")
           PY
       - name: Render 20-second YATI vertical MP4
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg fonts-noto-cjk
           python - <<'PY'
-          from PIL import Image, ImageDraw, ImageFont, ImageFilter
+          from PIL import Image, ImageDraw, ImageFont
           from pathlib import Path
-          import math, wave, struct, subprocess
+          import json, math, wave, struct, subprocess
+          items=json.loads(Path('selected_photos.json').read_text())
           photos=Path('photos')
-          items=[
-            ('MSVL6650.JPG','荷葉袖細節，酒紅色穿出柔美氣質','款號 MSVL6650'),
-            ('2586-1.JPG','焦糖棕襯衫，口袋剪裁俐落耐看','款號 2586-1'),
-            ('2667-2.JPG','蝴蝶圖案搭配撞色滾邊，清新有亮點','款號 2667-2'),
-            ('2704-1.JPG','復古橫條紋，酒紅下擺更有層次','款號 2704-1'),
-            ('2603.JPEG','趣味圖案休閒上衣，日常穿搭好搭配','款號 2603'),
-            ('IMG_9178.JPG','奶茶色寬褲，寬鬆版型自在修飾','穿搭靈感'),
-            ('2590.JPEG','灰色針織開襟，蝴蝶結與荷葉邊點綴','款號 2590'),
-            ('extra_8.jpg','紫黑印花V領上衣，低調花紋更顯氣質','穿搭靈感'),
-          ]
           font='/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc'
           def ft(sz): return ImageFont.truetype(font,sz)
           colors=['#FFF0E7','#FBE8EF','#F8F0D5','#EAF1E7','#F0EAF8','#E8F1F6','#FCE9DF','#F1EDE6']
           Path('slides').mkdir(exist_ok=True)
-          for i,(name,caption,code) in enumerate(items):
+          for i,item in enumerate(items):
             bg=Image.new('RGB',(720,1280),colors[i]); d=ImageDraw.Draw(bg)
-            # Soft decorative circles
             d.ellipse((560,-90,820,170),fill='#FFFFFF')
             d.ellipse((-110,1030,130,1270),fill='#FFFFFF')
             d.text((48,42),'亞緹服飾',font=ft(42),fill='#542E3A')
             d.text((50,100),'YATI  ·  DAILY STYLE',font=ft(17),fill='#80636A')
             d.rounded_rectangle((48,150,672,1050),radius=30,fill='#FFFFFF')
-            im=Image.open(photos/name).convert('RGB')
+            im=Image.open(photos/item['local']).convert('RGB')
             im.thumbnail((570,820),Image.Resampling.LANCZOS)
             x=(720-im.width)//2; y=170+(850-im.height)//2
             bg.paste(im,(x,y))
             d=ImageDraw.Draw(bg)
-            d.text((48,1080),caption,font=ft(27),fill='#382B2E',stroke_width=0)
-            d.text((50,1142),code,font=ft(19),fill='#80636A')
+            d.text((48,1080),'日常穿搭，細節展現質感',font=ft(27),fill='#382B2E')
+            d.text((50,1142),item['name'],font=ft(18),fill='#80636A')
             d.rounded_rectangle((48,1190,240,1245),radius=25,fill='#6D3548')
             d.text((75,1200),'一件免運',font=ft(22),fill='#FFFFFF')
             d.text((620,1204),f'{i+1:02d} / 08',font=ft(18),fill='#80636A',anchor='ra')
             bg.save(f'slides/slide_{i+1:02d}.png')
-          # Original gentle, soft instrumental bed (no heavy beat).
           sr=44100; dur=20.0
           chords=[[261.63,329.63,392.00],[220.00,261.63,329.63],[174.61,220.00,261.63],[196.00,246.94,293.66]]
           melody=[523.25,587.33,659.25,587.33,523.25,493.88,440.00,493.88,523.25,587.33,659.25,783.99,659.25,587.33,523.25,493.88]
@@ -126,29 +126,24 @@ jobs:
               shimmer=math.sin(2*math.pi*melody[mi]*2*beat)*math.exp(-beat*7)*0.012
               fade=min(1,t/0.8,(dur-t)/1.0)
               v=max(-0.9,min(0.9,(pad+pluck+shimmer)*max(0,fade)))
-              sample=int(v*32767)
-              block.extend(struct.pack('<hh',sample,sample))
-              if len(block)>=65536:
-                w.writeframesraw(block); block.clear()
+              sample=int(v*32767); block.extend(struct.pack('<hh',sample,sample))
+              if len(block)>=65536: w.writeframesraw(block); block.clear()
             if block: w.writeframesraw(block)
           args=['ffmpeg','-y']
-          for i in range(1,9):
-            args += ['-loop','1','-framerate','30','-t','2.75','-i',f'slides/slide_{i:02d}.png']
+          for i in range(1,9): args += ['-loop','1','-framerate','30','-t','2.75','-i',f'slides/slide_{i:02d}.png']
           args += ['-i','music.wav']
           chain='[0:v][1:v]xfade=transition=fade:duration=0.25:offset=2.5[v1];'
-          for i in range(2,8):
-            prev=f'v{i-1}'; nxt=f'v{i}'
-            chain += f'[{prev}][{i}:v]xfade=transition=fade:duration=0.25:offset={2.5*i}[{nxt}];'
+          for i in range(2,8): chain += f'[v{i-1}][{i}:v]xfade=transition=fade:duration=0.25:offset={2.5*i}[v{i}];'
           chain += '[v7]format=yuv420p[vout];[8:a]afade=t=in:st=0:d=0.8,afade=t=out:st=18.8:d=1.2[aout]'
-          args += ['-filter_complex',chain,'-map','[vout]','-map','[aout]','-t','20','-r','30','-c:v','libx264','-preset','medium','-crf','22','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-movflags','+faststart','YATI_20261224.mp4']
+          args += ['-filter_complex',chain,'-map','[vout]','-map','[aout]','-t','20','-r','30','-c:v','libx264','-preset','medium','-crf','22','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-movflags','+faststart','YATI_20261228.mp4']
           subprocess.run(args,check=True)
-          print('VIDEO_READY YATI_20261224.mp4')
+          print('VIDEO_READY YATI_20261228.mp4')
           PY
       - uses: actions/upload-artifact@v4
         with:
-          name: yati-456-photo-inspection
+          name: yati-456-sorted-video
           path: |
             photos/
-            contact-sheet.jpg
-            YATI_20261224.mp4
+            selected_photos.json
+            YATI_20261228.mp4
           retention-days: 2
