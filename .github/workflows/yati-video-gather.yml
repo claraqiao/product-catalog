@@ -56,7 +56,12 @@ jobs:
 
           def natural_key(s):
               return [int(x) if x.isdigit() else x.casefold() for x in re.split(r"(\d+)", s)]
-          selected = sorted(candidates.values(), key=lambda x: natural_key(x["name"]))[:8]
+          ordered = sorted(candidates.values(), key=lambda x: natural_key(x["name"]))
+          print("DRIVE_456_TOTAL_IMAGE_CANDIDATES", len(ordered))
+          print("DRIVE_456_FIRST_30", json.dumps([x["name"] for x in ordered[:30]], ensure_ascii=False))
+          if not ordered or not re.match(r"^2572(?:\\D|$)", ordered[0]["name"], re.I):
+              raise SystemExit("STOP: folder 456 listing does not begin at 2572; refusing to render an incorrect video.")
+          selected = ordered[:8]
           out = Path("photos")
           out.mkdir(exist_ok=True)
           session = requests.Session()
