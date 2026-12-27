@@ -66,7 +66,7 @@ function peekBatch_(photos) {
   const batch = photos.slice(start, start + PHOTO_COUNT);
   if (batch.length !== PHOTO_COUNT) throw new Error('Only ' + batch.length + ' sequential photos remain; refusing incomplete video.');
   return {
-    ok:true, folderId:FOLDER_ID, count:photos.length,
+    ok:true, folderId:FOLDER_ID, count:photos.length, isFirstBatch:!last,
     firstName:batch[0].name, lastName:batch[batch.length-1].name,
     nextPhotos:batch
   };
