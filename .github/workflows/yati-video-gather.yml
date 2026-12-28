@@ -173,3 +173,11 @@ jobs:
             selected_photos.json
             YATI_20261228.mp4
           retention-days: 2
+      - name: Publish verified MP4 as a public download asset for Buffer and vidIQ
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: yati-video-${{ github.run_id }}
+          name: YATI video ${{ github.run_id }}
+          prerelease: true
+          make_latest: false
+          files: YATI_20261228.mp4
