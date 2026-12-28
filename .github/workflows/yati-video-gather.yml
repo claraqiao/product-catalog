@@ -73,31 +73,19 @@ jobs:
       - name: Retrieve the exact selected Chill Bro audio and verify it
         run: |
           python - <<'PY'
-          import requests, re, html, hashlib, sys
+          import requests, hashlib
           from pathlib import Path
-          page_url = "https://audio.com/nba-markit/audio/mixkit-chill-bro-494-1"
+          url = "https://assets.mixkit.co/music/preview/mixkit-chill-bro-494.mp3"
           expected_sha256 = "dd580353cfc6fdabab21b67614a1d3359d06e0762f2f2aea10d7b01e9a2df807"
-          headers = {"User-Agent":"Mozilla/5.0"}
-          page = requests.get(page_url, headers=headers, timeout=60)
-          page.raise_for_status()
-          source = html.unescape(page.text).replace("\\/", "/")
-          candidates = set(re.findall(r"""https?://[^\s"'<>]+""", source))
-          candidates = sorted(u.rstrip("),;") for u in candidates if re.search(r"(?i)(\.mp3|audio|media|stream|download|cdn)", u))
-          print("AUDIO_PAGE_STATUS", page.status_code, "CANDIDATE_URLS", len(candidates))
-          session = requests.Session()
-          for url in candidates[:40]:
-              try:
-                  response = session.get(url, headers={**headers, "Referer":page_url}, timeout=60)
-                  if response.status_code != 200 or len(response.content) < 500000:
-                      continue
-                  digest = hashlib.sha256(response.content).hexdigest()
-                  if digest == expected_sha256:
-                      Path("music.mp3").write_bytes(response.content)
-                      print("AUDIO_VERIFIED exact selected MP3 sha256=" + digest)
-                      sys.exit(0)
-              except requests.RequestException:
-                  continue
-          raise SystemExit("STOP: the public audio page did not expose the exact selected MP3 file; no substitute music was used.")
+          response = requests.get(url, headers={"User-Agent":"Mozilla/5.0"}, timeout=90)
+          response.raise_for_status()
+          digest = hashlib.sha256(response.content).hexdigest()
+          if digest != expected_sha256:
+              raise SystemExit("STOP: downloaded audio does not match the exact selected Chill Bro file; no substitute music was used.")
+          if len(response.content) < 500000:
+              raise SystemExit("STOP: audio download is incomplete.")
+          Path("music.mp3").write_bytes(response.content)
+          print("AUDIO_VERIFIED exact selected MP3 sha256=" + digest + " bytes=" + str(len(response.content)))
           PY
           ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 music.mp3
           python - <<'PY'
