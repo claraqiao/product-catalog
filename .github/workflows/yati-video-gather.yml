@@ -1,5 +1,6 @@
 name: YATI video photo gather
 on:
+  workflow_dispatch:
   push:
     paths:
       - ".github/workflows/yati-video-gather.yml"
