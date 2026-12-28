@@ -17,7 +17,7 @@ jobs:
           python-version: "3.11"
       - name: Install image dependencies
         run: python -m pip install requests pillow
-      - name: Read six sequential photos from Drive 456 using the proven inventory response
+      - name: Read the verified six-photo batch from Drive 456
         run: |
           python - <<'PY'
           import json, re, requests
@@ -26,64 +26,28 @@ jobs:
           from PIL import Image
 
           endpoint = "https://script.google.com/macros/s/AKfycbxWs4yB6G-c3cDILmSmE5Bu5-Q4JPCc4zv3mc6sCIKIkAgfIsoWo2_Vp-denXI9W5XC/exec"
-          response = requests.get(endpoint, params={"action":"inventory"}, timeout=60)
+          response = requests.get(endpoint, params={"action":"peek"}, timeout=60)
           response.raise_for_status()
           payload = response.json()
-          def walk(value):
-              if isinstance(value, dict):
-                  yield value
-                  for v in value.values():
-                      yield from walk(v)
-              elif isinstance(value, list):
-                  for v in value:
-                      yield from walk(v)
-
-          # Apps Script already filters Drive 456 by image MIME type.
-          # Keep extensionless names such as "2572" and "2572-1".
-          # The deployed legacy Apps Script returns a bare array; the newer source returns {photos:[...]}.
-          photo_list = payload if isinstance(payload, list) else (payload.get("photos") if isinstance(payload, dict) else None)
-          if not isinstance(photo_list, list):
-              raise SystemExit("STOP: Apps Script response is neither a photo array nor an inventory object: " + json.dumps(payload, ensure_ascii=False)[:2000])
-          candidates = {}
-          for obj in photo_list:
-              if not isinstance(obj, dict):
-                  continue
-              name = obj.get("name") or obj.get("filename") or obj.get("fileName")
-              fid = obj.get("id") or obj.get("fileId") or obj.get("file_id")
-              mime = obj.get("mimeType") or obj.get("mime_type") or ""
-              if not isinstance(name, str) or not isinstance(fid, str):
-                  continue
-              if mime and not str(mime).lower().startswith("image/"):
-                  continue
-              candidates[fid] = {
-                  "id":fid, "name":name,
-                  "downloadUrl":obj.get("downloadUrl") or obj.get("download_url") or obj.get("url")
-              }
-          def natural_key(s):
-              return [int(x) if x.isdigit() else x.casefold() for x in re.split(r"(\d+)", s)]
-          ordered = sorted(candidates.values(), key=lambda x:natural_key(x["name"]))
-          cursor = Path("yati-456-cursor.txt")
-          last_name = cursor.read_text().strip() if cursor.exists() else ""
-          if last_name:
-              found = next((i for i,x in enumerate(ordered) if x["name"] == last_name), None)
-              if found is None:
-                  raise SystemExit("STOP: saved cursor photo is missing from Drive 456: " + last_name)
-              start = found + 1
-          else:
-              start = next((i for i,x in enumerate(ordered) if re.match(r"^2572(?:\D|$)",x["name"],re.I)), None)
-              if start is None:
-                  raise SystemExit("STOP: starting photo 2572 was not found in Drive 456")
-          selected = ordered[start:start+6]
-          if len(selected) != 6:
-              raise SystemExit("STOP: fewer than six sequential photos remain after cursor")
-          names = [x["name"] for x in selected]
-          ids = [x["id"] for x in selected]
-          print("SEQUENTIAL_BATCH", json.dumps(names, ensure_ascii=False))
+          if not isinstance(payload, dict) or payload.get("ok") is not True:
+              raise SystemExit("STOP: Apps Script peek did not confirm success: " + json.dumps(payload, ensure_ascii=False)[:2000])
+          selected = payload.get("nextPhotos")
+          if not isinstance(selected, list) or len(selected) != 6:
+              raise SystemExit("STOP: Apps Script did not return exactly six photos: " + json.dumps(payload, ensure_ascii=False)[:2000])
+          first_name = payload.get("firstName") or selected[0].get("name")
+          last_name = payload.get("lastName") or selected[-1].get("name")
+          names = [x.get("name") for x in selected]
+          if not all(isinstance(n, str) for n in names):
+              raise SystemExit("STOP: Apps Script photo names are incomplete")
+          print("VERIFIED_SEQUENTIAL_BATCH", json.dumps(names, ensure_ascii=False))
           out = Path("photos")
           out.mkdir(exist_ok=True)
           session = requests.Session()
           for index, item in enumerate(selected, 1):
-              url = item.get("downloadUrl") or ("https://drive.google.com/uc?export=download&id=" + item["id"])
+              fid = item.get("id") or item.get("fileId") or item.get("file_id")
+              if not fid:
+                  raise SystemExit("STOP: photo ID missing for " + str(item.get("name")))
+              url = item.get("downloadUrl") or item.get("download_url") or ("https://drive.google.com/uc?export=download&id=" + fid)
               r = session.get(url, timeout=60)
               r.raise_for_status()
               if "text/html" in r.headers.get("content-type", "") and len(r.content) < 200000:
@@ -95,12 +59,23 @@ jobs:
               im = Image.open(BytesIO(data))
               im.verify()
               safe = re.sub(r"[^A-Za-z0-9._-]+", "_", item["name"])
-              (out / f"{index:02d}_{safe}").write_bytes(data)
-              item["local"] = f"{index:02d}_{safe}"
+              local_name = f"{index:02d}_{safe}"
+              (out / local_name).write_bytes(data)
+              item["local"] = local_name
               print(f"VERIFIED {index}/6: {item['name']}")
           Path("selected_photos.json").write_text(json.dumps({
-              "firstName":names[0], "lastName":names[-1], "photos":selected
+              "firstName":first_name, "lastName":last_name, "photos":selected
           }, ensure_ascii=False, indent=2))
+          PY
+      - name: Download the selected Mixkit track and verify audio
+        run: |
+          curl -fL --retry 3 --retry-delay 2 "https://assets.mixkit.co/music/preview/mixkit-chill-bro-494.mp3" -o music.mp3
+          ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 music.mp3
+          python - <<'PY'
+          import subprocess
+          duration=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','default=nw=1:nk=1','music.mp3'],text=True).strip())
+          if duration < 20: raise SystemExit(f'Audio track too short: {duration:.2f}s')
+          print(f'AUDIO_VERIFIED Chill Bro by Diego Nava duration={duration:.2f}s')
           PY
       - name: Render and verify 20-second vertical MP4
         run: |
@@ -109,7 +84,7 @@ jobs:
           python - <<'PY'
           from PIL import Image, ImageDraw, ImageFont
           from pathlib import Path
-          import json, math, wave, struct, subprocess
+          import json, re, subprocess
           data=json.loads(Path('selected_photos.json').read_text())
           items=data['photos']
           if len(items)!=6: raise SystemExit('Expected six photos')
@@ -137,26 +112,9 @@ jobs:
             d.text((75,1200),'一件免運',font=ft(22),fill='#FFFFFF')
             d.text((620,1204),f'{i+1:02d} / 06',font=ft(18),fill='#80636A',anchor='ra')
             bg.save(f'slides/slide_{i+1:02d}.png')
-          sr=44100; dur=20.0
-          chords=[[261.63,329.63,392.00],[220.00,261.63,329.63],[174.61,220.00,261.63],[196.00,246.94,293.66]]
-          melody=[523.25,587.33,659.25,587.33,523.25,493.88,440.00,493.88,523.25,587.33,659.25,783.99,659.25,587.33,523.25,493.88]
-          with wave.open('music.wav','wb') as w:
-            w.setnchannels(2); w.setsampwidth(2); w.setframerate(sr)
-            block=bytearray()
-            for n in range(int(sr*dur)):
-              t=n/sr; chord=chords[int(t//2.5)%4]
-              pad=sum(math.sin(2*math.pi*f*t) for f in chord)/3*0.045
-              beat=t%0.5; mi=int(t/0.5)%len(melody)
-              pluck=math.sin(2*math.pi*melody[mi]*beat)*math.exp(-beat*5)*0.055
-              shimmer=math.sin(2*math.pi*melody[mi]*2*beat)*math.exp(-beat*7)*0.012
-              fade=min(1,t/0.8,(dur-t)/1.0)
-              v=max(-0.9,min(0.9,(pad+pluck+shimmer)*max(0,fade)))
-              sample=int(v*32767); block.extend(struct.pack('<hh',sample,sample))
-              if len(block)>=65536: w.writeframesraw(block); block.clear()
-            if block: w.writeframesraw(block)
           args=['ffmpeg','-y']
           for i in range(1,7): args += ['-loop','1','-framerate','30','-t','3.5','-i',f'slides/slide_{i:02d}.png']
-          args += ['-i','music.wav']
+          args += ['-i','music.mp3']
           chain='[0:v][1:v]xfade=transition=fade:duration=0.25:offset=3.25[v1];'
           for i in range(2,6): chain += f'[v{i-1}][{i}:v]xfade=transition=fade:duration=0.25:offset={3.25*i}[v{i}];'
           chain += '[v5]format=yuv420p[vout];[6:a]afade=t=in:st=0:d=0.8,afade=t=out:st=18.8:d=1.2[aout]'
@@ -165,7 +123,7 @@ jobs:
           probe=subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','default=nw=1:nk=1','YATI_20261228.mp4'],text=True).strip()
           duration=float(probe)
           if abs(duration-20.0)>0.15: raise SystemExit(f'Video duration validation failed: {duration}')
-          print(f'VIDEO_VERIFIED duration={duration:.3f}s size=720x1280 photos=6')
+          print(f'VIDEO_VERIFIED duration={duration:.3f}s size=720x1280 photos=6 music=Chill Bro')
           PY
       - name: Advance Drive 456 cursor only after successful video validation
         run: |
