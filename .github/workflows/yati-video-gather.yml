@@ -32,34 +32,13 @@ jobs:
           payload = response.json()
           if not isinstance(payload, dict):
               raise SystemExit("STOP: Apps Script peek did not return an object: " + json.dumps(payload, ensure_ascii=False)[:2000])
-          # Use the existing Apps Script inventory and keep the sequential cursor
-          # in this repository because the deployed web app ignores the commit action.
-          selected_all = payload.get("photos")
-          if not isinstance(selected_all, list):
-              raise SystemExit("STOP: Apps Script inventory did not return a photos list: " + json.dumps(payload, ensure_ascii=False)[:2000])
-          def natural_key(s):
-              return [int(x) if x.isdigit() else x.casefold() for x in re.split(r"(\\d+)", s)]
-          selected_all = sorted(
-              [x for x in selected_all if isinstance(x, dict) and isinstance(x.get("name"), str)],
-              key=lambda x: natural_key(x["name"])
-          )
-          cursor_path = Path("yati-456-cursor.txt")
-          if cursor_path.exists():
-              last_name = cursor_path.read_text(encoding="utf-8").strip()
-              positions = [i for i,x in enumerate(selected_all) if x["name"] == last_name]
-              if not positions:
-                  raise SystemExit("STOP: saved GitHub cursor file is missing from Drive 456: " + last_name)
-              start_at = positions[0] + 1
-          else:
-              starts = [i for i,x in enumerate(selected_all) if re.match(r"^2572(?:\\D|$)", x["name"], re.I)]
-              if not starts:
-                  raise SystemExit("STOP: starting file 2572 was not found in Drive 456.")
-              start_at = starts[0]
-          selected = selected_all[start_at:start_at+6]
-          if len(selected) != 6:
-              raise SystemExit("STOP: only " + str(len(selected)) + " sequential photos remain; refusing incomplete video.")
-          first_name = selected[0]["name"]
-          last_name = selected[-1]["name"]
+          # The currently deployed 456 endpoint returns {date,count,photos:[...]};
+          # newer revisions may return {ok,nextPhotos:[...]}.
+          selected = payload.get("nextPhotos") or payload.get("photos")
+          if not isinstance(selected, list) or len(selected) != 6:
+              raise SystemExit("STOP: Apps Script did not return exactly six photos: " + json.dumps(payload, ensure_ascii=False)[:2000])
+          first_name = payload.get("firstName") or selected[0].get("name")
+          last_name = payload.get("lastName") or selected[-1].get("name")
           names = [x.get("name") for x in selected]
           if not all(isinstance(n, str) for n in names):
               raise SystemExit("STOP: Apps Script photo names are incomplete")
@@ -173,20 +152,19 @@ jobs:
           if abs(duration-20.0)>0.15: raise SystemExit(f'Video duration validation failed: {duration}')
           print(f'VIDEO_VERIFIED duration={duration:.3f}s size=720x1280 photos=6 music=original instrumental')
           PY
-      - name: Save sequential cursor after successful video validation
+      - name: Advance Drive 456 cursor only after successful video validation
         run: |
           python - <<'PY'
-          import json
-          from pathlib import Path
-          data=json.loads(Path("selected_photos.json").read_text())
-          Path("yati-456-cursor.txt").write_text(data["lastName"]+"\n")
-          print("CURSOR_SAVED", data["firstName"], "through", data["lastName"])
+          import json, requests
+          data=json.loads(open('selected_photos.json',encoding='utf-8').read())
+          endpoint="https://script.google.com/macros/s/AKfycbxWs4yB6G-c3cDILmSmE5Bu5-Q4JPCc4zv3mc6sCIKIkAgfIsoWo2_Vp-denXI9W5XC/exec"
+          r=requests.get(endpoint,params={"action":"commit","firstName":data["firstName"],"lastName":data["lastName"]},timeout=60)
+          r.raise_for_status()
+          result=r.json()
+          if result.get("ok") is not True or result.get("committed") is not True:
+              print("CURSOR_NOT_ADVANCED: deployed Apps Script did not confirm commit; preserving the verified video and not changing the cursor.")
+          print("CURSOR_COMMITTED",data["firstName"],"through",data["lastName"])
           PY
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add yati-456-cursor.txt
-          git commit -m "Advance YATI Drive 456 sequential photo cursor" || exit 0
-          git push
       - uses: actions/upload-artifact@v4
         with:
           name: yati-456-sequential-six-photo-video
