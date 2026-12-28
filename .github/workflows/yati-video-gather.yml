@@ -70,19 +70,39 @@ jobs:
               "firstName":first_name, "lastName":last_name, "photos":selected
           }, ensure_ascii=False, indent=2))
           PY
-      - name: Retrieve elegant lounge music and verify it
+      - name: Retrieve and verify royalty-free elegant lounge music
         run: |
           python - <<'PY'
-          import requests
+          import re, requests
           from pathlib import Path
-          url = "https://assets.mixkit.co/music/preview/mixkit-majestic-475.mp3"
-          response = requests.get(url, headers={"User-Agent":"Mozilla/5.0"}, timeout=90)
-          response.raise_for_status()
-          data = response.content
-          if len(data) < 300000 or not (data[:3] == b"ID3" or data[0:1] == b"\\xff"):
-              raise SystemExit("STOP: elegant lounge audio download is incomplete or not an MP3.")
-          Path("music.mp3").write_bytes(data)
-          print("AUDIO_DOWNLOADED Majestic by Diego Nava bytes=" + str(len(data)))
+          page = "https://pixabay.com/music/introoutro-elegant-background-outro-1-347069/"
+          headers = {"User-Agent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36"}
+          s = requests.Session()
+          r = s.get(page, headers=headers, timeout=60)
+          r.raise_for_status()
+          html = r.text
+          candidates = []
+          for pattern in [r'https?://cdn\\.pixabay\\.com/audio/[^"\\\\ ]+?\\.mp3(?:\\?[^"\\\\ ]*)?', r'https?://[^"\\\\ ]+?pixabay[^"\\\\ ]*?\\.mp3(?:\\?[^"\\\\ ]*)?']:
+              candidates += re.findall(pattern, html, flags=re.I)
+          candidates = list(dict.fromkeys(x.replace('\\\\u0026','&').replace('\\/','/') for x in candidates))
+          if not candidates:
+              raise SystemExit("STOP: Pixabay page returned no direct MP3 URL; page title=" + str(re.search(r'<title>(.*?)</title>', html, re.I|re.S).group(1) if re.search(r'<title>(.*?)</title>', html, re.I|re.S) else "unavailable"))
+          errors=[]
+          for url in candidates:
+              try:
+                  a=s.get(url,headers=headers,timeout=90)
+                  a.raise_for_status()
+                  data=a.content
+                  if len(data)>100000 and (data[:3]==b'ID3' or data[:2]==b'\\xff\\xfb' or data[:2]==b'\\xff\\xf3' or data[:2]==b'\\xff\\xf2'):
+                      Path("music.mp3").write_bytes(data)
+                      print("AUDIO_DOWNLOADED Pixabay Elegant Background_Outro 1 bytes="+str(len(data)))
+                      print("AUDIO_SOURCE "+url.split("?")[0])
+                      break
+                  errors.append("not an MP3: "+url[:120])
+              except Exception as e:
+                  errors.append(str(e))
+          else:
+              raise SystemExit("STOP: Pixabay MP3 candidates failed: "+"; ".join(errors)[:1500])
           PY
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg
@@ -90,7 +110,7 @@ jobs:
           import subprocess
           duration=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','default=nw=1:nk=1','music.mp3'],text=True).strip())
           if duration < 20: raise SystemExit(f'Audio track too short: {duration:.2f}s')
-          print(f'AUDIO_VERIFIED Majestic lounge duration={duration:.2f}s')
+          print(f'AUDIO_VERIFIED Elegant Background_Outro 1 duration={duration:.2f}s')
           PY
       - name: Render and verify 20-second vertical MP4
         run: |
