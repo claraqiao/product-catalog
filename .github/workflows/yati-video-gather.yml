@@ -6,7 +6,7 @@ on:
     branches:
       - "main"
 permissions:
-  contents: read
+  contents: write
 jobs:
   gather:
     runs-on: ubuntu-latest
@@ -17,7 +17,7 @@ jobs:
           python-version: "3.11"
       - name: Install image dependencies
         run: python -m pip install requests pillow
-      - name: Read the next six sequential photos from Drive 456
+      - name: Read six sequential photos from Drive 456 using the proven inventory response
         run: |
           python - <<'PY'
           import json, re, requests
@@ -26,21 +26,46 @@ jobs:
           from PIL import Image
 
           endpoint = "https://script.google.com/macros/s/AKfycbxWs4yB6G-c3cDILmSmE5Bu5-Q4JPCc4zv3mc6sCIKIkAgfIsoWo2_Vp-denXI9W5XC/exec"
-          response = requests.get(endpoint, params={"action":"peek"}, timeout=60)
+          response = requests.get(endpoint, timeout=60)
           response.raise_for_status()
           payload = response.json()
-          if payload.get("ok") is not True:
-              raise SystemExit("Apps Script peek failed: " + json.dumps(payload, ensure_ascii=False))
-          selected = payload.get("nextPhotos") or []
+          def walk(value):
+              if isinstance(value, dict):
+                  yield value
+                  for v in value.values():
+                      yield from walk(v)
+              elif isinstance(value, list):
+                  for v in value:
+                      yield from walk(v)
+
+          candidates = {}
+          for obj in walk(payload):
+              name = obj.get("name") or obj.get("filename") or obj.get("fileName")
+              fid = obj.get("id") or obj.get("fileId") or obj.get("file_id")
+              if not isinstance(name, str) or not isinstance(fid, str):
+                  continue
+              if not re.search(r"\.(jpe?g|png|webp|heic)$", name, re.I):
+                  continue
+              candidates[fid] = {"id":fid, "name":name}
+          def natural_key(s):
+              return [int(x) if x.isdigit() else x.casefold() for x in re.split(r"(\d+)", s)]
+          ordered = sorted(candidates.values(), key=lambda x:natural_key(x["name"]))
+          cursor = Path("yati-456-cursor.txt")
+          last_name = cursor.read_text().strip() if cursor.exists() else ""
+          if last_name:
+              found = next((i for i,x in enumerate(ordered) if x["name"] == last_name), None)
+              if found is None:
+                  raise SystemExit("STOP: saved cursor photo is missing from Drive 456: " + last_name)
+              start = found + 1
+          else:
+              start = next((i for i,x in enumerate(ordered) if re.match(r"^2572(?:\D|$)",x["name"],re.I)), None)
+              if start is None:
+                  raise SystemExit("STOP: starting photo 2572 was not found in Drive 456")
+          selected = ordered[start:start+6]
           if len(selected) != 6:
-              raise SystemExit(f"STOP: expected exactly 6 sequential photos, received {len(selected)}")
-          names = [x.get("name","") for x in selected]
-          ids = [x.get("id","") for x in selected]
-          if not all(names) or not all(ids) or len(set(ids)) != 6:
-              raise SystemExit("STOP: missing filename/ID or duplicate image IDs in batch")
-          if selected[0].get("name","").startswith("2572") is False and payload.get("isFirstBatch"):
-              raise SystemExit("STOP: first batch must begin at 2572")
-          print("DRIVE_456_TOTAL", payload.get("count"))
+              raise SystemExit("STOP: fewer than six sequential photos remain after cursor")
+          names = [x["name"] for x in selected]
+          ids = [x["id"] for x in selected]
           print("SEQUENTIAL_BATCH", json.dumps(names, ensure_ascii=False))
           out = Path("photos")
           out.mkdir(exist_ok=True)
@@ -62,8 +87,7 @@ jobs:
               item["local"] = f"{index:02d}_{safe}"
               print(f"VERIFIED {index}/6: {item['name']}")
           Path("selected_photos.json").write_text(json.dumps({
-              "firstName":payload["firstName"], "lastName":payload["lastName"],
-              "photos":selected
+              "firstName":names[0], "lastName":names[-1], "photos":selected
           }, ensure_ascii=False, indent=2))
           PY
       - name: Render and verify 20-second vertical MP4
@@ -144,6 +168,20 @@ jobs:
               raise SystemExit("Cursor commit failed: "+json.dumps(result,ensure_ascii=False))
           print("CURSOR_COMMITTED",data["firstName"],"through",data["lastName"])
           PY
+      - name: Save sequential cursor after successful video validation
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          data=json.loads(Path("selected_photos.json").read_text())
+          Path("yati-456-cursor.txt").write_text(data["lastName"]+"\n")
+          print("CURSOR_SAVED", data["firstName"], "through", data["lastName"])
+          PY
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add yati-456-cursor.txt
+          git commit -m "Advance YATI Drive 456 sequential photo cursor" || exit 0
+          git push
       - uses: actions/upload-artifact@v4
         with:
           name: yati-456-sequential-six-photo-video
