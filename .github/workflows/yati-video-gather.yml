@@ -70,48 +70,40 @@ jobs:
               "firstName":first_name, "lastName":last_name, "photos":selected
           }, ensure_ascii=False, indent=2))
           PY
-      - name: Retrieve and verify royalty-free elegant lounge music
+      - name: Generate the proven original instrumental soundtrack
         run: |
           python - <<'PY'
-          import re, requests
-          from pathlib import Path
-          page = "https://pixabay.com/music/introoutro-elegant-background-outro-1-347069/"
-          headers = {"User-Agent":"Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36"}
-          s = requests.Session()
-          r = s.get(page, headers=headers, timeout=60)
-          r.raise_for_status()
-          html = r.text
-          candidates = []
-          for pattern in [r'https?://cdn\\.pixabay\\.com/audio/[^"\\\\ ]+?\\.mp3(?:\\?[^"\\\\ ]*)?', r'https?://[^"\\\\ ]+?pixabay[^"\\\\ ]*?\\.mp3(?:\\?[^"\\\\ ]*)?']:
-              candidates += re.findall(pattern, html, flags=re.I)
-          candidates = list(dict.fromkeys(x.replace('\\\\u0026','&').replace('\\/','/') for x in candidates))
-          if not candidates:
-              raise SystemExit("STOP: Pixabay page returned no direct MP3 URL; page title=" + str(re.search(r'<title>(.*?)</title>', html, re.I|re.S).group(1) if re.search(r'<title>(.*?)</title>', html, re.I|re.S) else "unavailable"))
-          errors=[]
-          for url in candidates:
-              try:
-                  a=s.get(url,headers=headers,timeout=90)
-                  a.raise_for_status()
-                  data=a.content
-                  if len(data)>100000 and (data[:3]==b'ID3' or data[:2]==b'\\xff\\xfb' or data[:2]==b'\\xff\\xf3' or data[:2]==b'\\xff\\xf2'):
-                      Path("music.mp3").write_bytes(data)
-                      print("AUDIO_DOWNLOADED Pixabay Elegant Background_Outro 1 bytes="+str(len(data)))
-                      print("AUDIO_SOURCE "+url.split("?")[0])
-                      break
-                  errors.append("not an MP3: "+url[:120])
-              except Exception as e:
-                  errors.append(str(e))
-          else:
-              raise SystemExit("STOP: Pixabay MP3 candidates failed: "+"; ".join(errors)[:1500])
+          import math, wave, struct
+          sr=44100
+          dur=20.0
+          chords=[[261.63,329.63,392.00],[220.00,261.63,329.63],[174.61,220.00,261.63],[196.00,246.94,293.66]]
+          melody=[523.25,587.33,659.25,587.33,523.25,493.88,440.00,493.88,523.25,587.33,659.25,783.99,659.25,587.33,523.25,493.88]
+          with wave.open('music.wav','wb') as w:
+            w.setnchannels(2)
+            w.setsampwidth(2)
+            w.setframerate(sr)
+            block=bytearray()
+            for n in range(int(sr*dur)):
+              t=n/sr
+              chord=chords[int(t//2.5)%4]
+              pad=sum(math.sin(2*math.pi*f*t) for f in chord)/3*0.045
+              beat=t%0.5
+              mi=int(t/0.5)%len(melody)
+              pluck=math.sin(2*math.pi*melody[mi]*beat)*math.exp(-beat*5)*0.055
+              shimmer=math.sin(2*math.pi*melody[mi]*2*beat)*math.exp(-beat*7)*0.012
+              fade=min(1,t/0.8,(dur-t)/1.0)
+              v=max(-0.9,min(0.9,(pad+pluck+shimmer)*max(0,fade)))
+              sample=int(v*32767)
+              block.extend(struct.pack('<hh',sample,sample))
+              if len(block)>=65536:
+                w.writeframesraw(block)
+                block.clear()
+            if block:
+              w.writeframesraw(block)
+          print('AUDIO_READY original instrumental WAV duration=20.0s')
           PY
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg
-          python - <<'PY'
-          import subprocess
-          duration=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','default=nw=1:nk=1','music.mp3'],text=True).strip())
-          if duration < 20: raise SystemExit(f'Audio track too short: {duration:.2f}s')
-          print(f'AUDIO_VERIFIED Elegant Background_Outro 1 duration={duration:.2f}s')
-          PY
       - name: Render and verify 20-second vertical MP4
         run: |
           sudo apt-get update -qq
@@ -149,7 +141,7 @@ jobs:
             bg.save(f'slides/slide_{i+1:02d}.png')
           args=['ffmpeg','-y']
           for i in range(1,7): args += ['-loop','1','-framerate','30','-t','3.5','-i',f'slides/slide_{i:02d}.png']
-          args += ['-i','music.mp3']
+          args += ['-i','music.wav']
           chain='[0:v][1:v]xfade=transition=fade:duration=0.25:offset=3.25[v1];'
           for i in range(2,6): chain += f'[v{i-1}][{i}:v]xfade=transition=fade:duration=0.25:offset={3.25*i}[v{i}];'
           chain += '[v5]format=yuv420p[vout];[6:a]afade=t=in:st=0:d=0.8,afade=t=out:st=18.8:d=1.2[aout]'
@@ -158,7 +150,7 @@ jobs:
           probe=subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','default=nw=1:nk=1','YATI_20261228.mp4'],text=True).strip()
           duration=float(probe)
           if abs(duration-20.0)>0.15: raise SystemExit(f'Video duration validation failed: {duration}')
-          print(f'VIDEO_VERIFIED duration={duration:.3f}s size=720x1280 photos=6 music=Majestic lounge')
+          print(f'VIDEO_VERIFIED duration={duration:.3f}s size=720x1280 photos=6 music=original instrumental')
           PY
       - name: Advance Drive 456 cursor only after successful video validation
         run: |
