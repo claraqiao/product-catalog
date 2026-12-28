@@ -38,15 +38,26 @@ jobs:
                   for v in value:
                       yield from walk(v)
 
+          # Apps Script already filters Drive 456 by image MIME type.
+          # Keep extensionless names such as "2572" and "2572-1".
+          photo_list = payload.get("photos") if isinstance(payload, dict) else None
+          if not isinstance(photo_list, list):
+              raise SystemExit("STOP: Apps Script inventory has no photos array: " + json.dumps(payload, ensure_ascii=False)[:2000])
           candidates = {}
-          for obj in walk(payload):
+          for obj in photo_list:
+              if not isinstance(obj, dict):
+                  continue
               name = obj.get("name") or obj.get("filename") or obj.get("fileName")
               fid = obj.get("id") or obj.get("fileId") or obj.get("file_id")
+              mime = obj.get("mimeType") or obj.get("mime_type") or ""
               if not isinstance(name, str) or not isinstance(fid, str):
                   continue
-              if not re.search(r"\.(jpe?g|png|webp|heic)$", name, re.I):
+              if mime and not str(mime).lower().startswith("image/"):
                   continue
-              candidates[fid] = {"id":fid, "name":name}
+              candidates[fid] = {
+                  "id":fid, "name":name,
+                  "downloadUrl":obj.get("downloadUrl") or obj.get("download_url")
+              }
           def natural_key(s):
               return [int(x) if x.isdigit() else x.casefold() for x in re.split(r"(\d+)", s)]
           ordered = sorted(candidates.values(), key=lambda x:natural_key(x["name"]))
