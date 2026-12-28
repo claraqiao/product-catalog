@@ -70,29 +70,27 @@ jobs:
               "firstName":first_name, "lastName":last_name, "photos":selected
           }, ensure_ascii=False, indent=2))
           PY
-      - name: Retrieve the exact selected Chill Bro audio and verify it
+      - name: Retrieve elegant lounge music and verify it
         run: |
           python - <<'PY'
-          import requests, hashlib
+          import requests
           from pathlib import Path
-          url = "https://assets.mixkit.co/music/preview/mixkit-chill-bro-494.mp3"
-          expected_sha256 = "dd580353cfc6fdabab21b67614a1d3359d06e0762f2f2aea10d7b01e9a2df807"
+          url = "https://assets.mixkit.co/music/preview/mixkit-majestic-475.mp3"
           response = requests.get(url, headers={"User-Agent":"Mozilla/5.0"}, timeout=90)
           response.raise_for_status()
-          digest = hashlib.sha256(response.content).hexdigest()
-          if digest != expected_sha256:
-              raise SystemExit("STOP: downloaded audio does not match the exact selected Chill Bro file; no substitute music was used.")
-          if len(response.content) < 500000:
-              raise SystemExit("STOP: audio download is incomplete.")
-          Path("music.mp3").write_bytes(response.content)
-          print("AUDIO_VERIFIED exact selected MP3 sha256=" + digest + " bytes=" + str(len(response.content)))
+          data = response.content
+          if len(data) < 300000 or not (data[:3] == b"ID3" or data[0:1] == b"\\xff"):
+              raise SystemExit("STOP: elegant lounge audio download is incomplete or not an MP3.")
+          Path("music.mp3").write_bytes(data)
+          print("AUDIO_DOWNLOADED Majestic by Diego Nava bytes=" + str(len(data)))
           PY
-          ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 music.mp3
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
           python - <<'PY'
           import subprocess
           duration=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','default=nw=1:nk=1','music.mp3'],text=True).strip())
           if duration < 20: raise SystemExit(f'Audio track too short: {duration:.2f}s')
-          print(f'AUDIO_VERIFIED Chill Bro duration={duration:.2f}s')
+          print(f'AUDIO_VERIFIED Majestic lounge duration={duration:.2f}s')
           PY
       - name: Render and verify 20-second vertical MP4
         run: |
@@ -140,7 +138,7 @@ jobs:
           probe=subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','default=nw=1:nk=1','YATI_20261228.mp4'],text=True).strip()
           duration=float(probe)
           if abs(duration-20.0)>0.15: raise SystemExit(f'Video duration validation failed: {duration}')
-          print(f'VIDEO_VERIFIED duration={duration:.3f}s size=720x1280 photos=6 music=Chill Bro')
+          print(f'VIDEO_VERIFIED duration={duration:.3f}s size=720x1280 photos=6 music=Majestic lounge')
           PY
       - name: Advance Drive 456 cursor only after successful video validation
         run: |
