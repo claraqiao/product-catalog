@@ -26,7 +26,7 @@ jobs:
           from PIL import Image
 
           endpoint = "https://script.google.com/macros/s/AKfycbxWs4yB6G-c3cDILmSmE5Bu5-Q4JPCc4zv3mc6sCIKIkAgfIsoWo2_Vp-denXI9W5XC/exec"
-          response = requests.get(endpoint, timeout=60)
+          response = requests.get(endpoint, params={"action":"inventory"}, timeout=60)
           response.raise_for_status()
           payload = response.json()
           def walk(value):
