@@ -40,9 +40,10 @@ jobs:
 
           # Apps Script already filters Drive 456 by image MIME type.
           # Keep extensionless names such as "2572" and "2572-1".
-          photo_list = payload.get("photos") if isinstance(payload, dict) else None
+          # The deployed legacy Apps Script returns a bare array; the newer source returns {photos:[...]}.
+          photo_list = payload if isinstance(payload, list) else (payload.get("photos") if isinstance(payload, dict) else None)
           if not isinstance(photo_list, list):
-              raise SystemExit("STOP: Apps Script inventory has no photos array: " + json.dumps(payload, ensure_ascii=False)[:2000])
+              raise SystemExit("STOP: Apps Script response is neither a photo array nor an inventory object: " + json.dumps(payload, ensure_ascii=False)[:2000])
           candidates = {}
           for obj in photo_list:
               if not isinstance(obj, dict):
@@ -56,7 +57,7 @@ jobs:
                   continue
               candidates[fid] = {
                   "id":fid, "name":name,
-                  "downloadUrl":obj.get("downloadUrl") or obj.get("download_url")
+                  "downloadUrl":obj.get("downloadUrl") or obj.get("download_url") or obj.get("url")
               }
           def natural_key(s):
               return [int(x) if x.isdigit() else x.casefold() for x in re.split(r"(\d+)", s)]
