@@ -71,7 +71,7 @@ jobs:
           PY
       - name: Download the selected Mixkit track and verify audio
         run: |
-          curl -fL --retry 3 --retry-delay 2 "https://assets.mixkit.co/music/preview/mixkit-chill-bro-494.mp3" -o music.mp3
+          curl -fL --retry 3 --retry-delay 2 -A "Mozilla/5.0" -e "https://mixkit.co/" "https://assets.mixkit.co/music/preview/mixkit-chill-bro-494.mp3" -o music.mp3
           ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 music.mp3
           python - <<'PY'
           import subprocess
