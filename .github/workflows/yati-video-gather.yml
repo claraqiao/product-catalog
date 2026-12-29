@@ -173,6 +173,53 @@ jobs:
               raise SystemExit("Video validation failed: "+json.dumps(result))
           print("VIDEO_VERIFIED",name,"duration",seconds,"size",video["width"],"x",video["height"])
           PY
+      - name: Render today's YATI video
+        run: |
+          DATE=$(date +%Y%m%d)
+          python -m pip install pillow
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-cjk
+          python - <<'PY'
+          from PIL import Image,ImageDraw,ImageFont
+          from pathlib import Path
+          import json,subprocess,math,wave,struct
+          d=json.loads(Path('selected_photos.json').read_text()); p=Path('photos'); Path('slides').mkdir(exist_ok=True)
+          f='/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc'
+          caps=['酒紅針織開襟｜翻領與細緻紋理','深紫柔霧上衣｜寬鬆垂墜線條','暖棕荷葉下襬｜柔和層次感','柔粉與淺藍襯衫｜清新雙色選擇','寬鬆襯衫搭配｜俐落日常比例','淡紫泡袖襯衫｜立體袖型細節']
+          cols=['#F7E9E7','#F1EAF4','#F5EEE5','#F8EDF1','#EAF0F5','#F3EAF2']
+          for i,x in enumerate(d['photos']):
+            im=Image.new('RGB',(720,1280),cols[i]); z=ImageDraw.Draw(im); ft=lambda n:ImageFont.truetype(f,n)
+            z.text((48,42),'亞緹服飾',font=ft(42),fill='#542E3A'); z.text((50,100),'YATI · DAILY STYLE',font=ft(18),fill='#80636A')
+            z.rounded_rectangle((48,150,672,1050),radius=30,fill='white')
+            ph=Image.open(p/x['local']).convert('RGB'); ph.thumbnail((570,820),Image.Resampling.LANCZOS); im.paste(ph,((720-ph.width)//2,170+(850-ph.height)//2))
+            z=ImageDraw.Draw(im); z.text((48,1080),caps[i],font=ft(25),fill='#382B2E'); z.text((50,1142),x['name'],font=ft(18),fill='#80636A')
+            z.rounded_rectangle((48,1190,240,1245),radius=25,fill='#6D3548'); z.text((75,1200),'一件免運',font=ft(22),fill='white'); z.text((620,1204),f'{i+1:02d}/06',font=ft(18),fill='#80636A',anchor='ra')
+            im.save(f'slides/slide_{i+1:02d}.png')
+          sr=44100; dur=20.05; ch=[[261.63,329.63,392],[220,261.63,329.63],[174.61,220,261.63],[196,246.94,293.66]]; mel=[523.25,587.33,659.25,587.33,523.25,493.88,440,493.88,523.25,587.33,659.25,783.99,659.25,587.33,523.25,493.88]
+          with wave.open('music.wav','wb') as w:
+            w.setnchannels(2); w.setsampwidth(2); w.setframerate(sr); b=bytearray()
+            for n in range(int(sr*dur)):
+              t=n/sr; pad=sum(math.sin(2*math.pi*q*t) for q in ch[int(t//2.5)%4])/3*.045; beat=t%0.5; m=mel[int(t/.5)%len(mel)]; v=(pad+math.sin(2*math.pi*m*beat)*math.exp(-beat*5)*.055+math.sin(2*math.pi*m*2*beat)*math.exp(-beat*7)*.012)*max(0,min(1,t/.8,(dur-t)/1))
+              s=int(max(-.9,min(.9,v))*32767); b.extend(struct.pack('<hh',s,s))
+              if len(b)>=65536: w.writeframesraw(b); b.clear()
+            if b:w.writeframesraw(b)
+          a=['ffmpeg','-y']
+          for i in range(1,7):a+=['-loop','1','-framerate','30','-t','3.55','-i',f'slides/slide_{i:02d}.png']
+          a+=['-i','music.wav']; fc='[0:v][1:v]xfade=transition=fade:duration=0.25:offset=3.3[v1];'
+          for i in range(2,6):fc+=f'[v{i-1}][{i}:v]xfade=transition=fade:duration=0.25:offset={3.3*i}[v{i}];'
+          fc+='[v5]format=yuv420p[vout];[6:a]afade=t=in:st=0:d=0.8,afade=t=out:st=18.8:d=1.2[aout]'
+          out='YATI_'+__import__('datetime').datetime.now().strftime('%Y%m%d')+'.mp4'
+          a+=['-filter_complex',fc,'-map','[vout]','-map','[aout]','-t','20.05','-r','30','-c:v','libx264','-preset','medium','-crf','22','-pix_fmt','yuv420p','-c:a','aac','-b:a','128k','-movflags','+faststart',out]
+          subprocess.run(a,check=True); dur=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','default=nw=1:nk=1',out],text=True))
+          if abs(dur-20)>0.15:raise SystemExit('Duration invalid: '+str(dur))
+          print('VIDEO_VERIFIED',out,dur,'720x1280','original synthesized instrumental, no samples')
+          PY
+      - name: Publish MP4 as a GitHub release asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          FILE=$(ls YATI_*.mp4)
+          TAG="yati-video-${GITHUB_RUN_ID}"
+          gh release create "$TAG" "$FILE" --prerelease --title "YATI video ${GITHUB_RUN_ID}" --notes "Six verified sequential photos from Drive 456; original synthesized instrumental."
       - uses: actions/upload-artifact@v4
         with:
           name: yati-456-next-six-inspection
