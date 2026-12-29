@@ -28,7 +28,7 @@ jobs:
 
           endpoint = "https://script.google.com/macros/s/AKfycbxWs4yB6G-c3DILmSmE5Bu5-Q4JPCc4zv3mc6sCIKIkAgfIsoWo2_Vp-denXI9W5XC/exec"
           anchor = "2578-1.JPG"
-          r = requests.get(endpoint, timeout=60)
+          r = requests.get(endpoint + "/dev", timeout=60)
           r.raise_for_status()
           payload = r.json()
           inventory = payload.get("photos") if isinstance(payload, dict) else None
