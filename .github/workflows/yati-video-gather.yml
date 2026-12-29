@@ -24,7 +24,7 @@ jobs:
           import json, re, requests, html
           from pathlib import Path
           from io import BytesIO
-          from PIL import Image, ImageDraw, ImageDraw
+          from PIL import Image, ImageDraw
 
           endpoint = "https://script.google.com/macros/s/AKfycbxWs4yB6G-c3DILmSmE5Bu5-Q4JPCc4zv3mc6sCIKIkAgfIsoWo2_Vp-denXI9W5XC/exec"
           anchor = "2578-1.JPG"
@@ -86,6 +86,91 @@ jobs:
           sheet=Image.new("RGB",(960,880),(235,235,235))
           for i,t in enumerate(tiles): sheet.paste(t,((i%3)*320,(i//3)*440))
           sheet.save("contact-sheet.jpg",quality=92)
+      - name: Render six-photo 20-second YATI video with original instrumental music
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg fonts-noto-cjk
+          VIDEO_NAME="YATI_$(TZ=Asia/Taipei date +%Y%m%d).mp4"
+          echo "VIDEO_NAME=$VIDEO_NAME" >> "$GITHUB_ENV"
+          python - <<'PY'
+          from PIL import Image, ImageDraw, ImageFont
+          from pathlib import Path
+          import json, math, wave, struct, subprocess, os
+          items=json.loads(Path("selected_photos.json").read_text())["photos"]
+          if len(items)!=6: raise SystemExit("Expected exactly six verified photos")
+          photo_dir=Path("photos")
+          font="/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+          def ft(size): return ImageFont.truetype(font,size)
+          captions=[
+            "酒紅針織開襟，搭出俐落層次",
+            "輕透紫調上衣，柔美又有氣質",
+            "暖棕荷葉襬，穿出溫柔線條",
+            "粉藍雙色襯衫，清爽通勤好搭配",
+            "寬鬆剪裁與七分袖，日常自在穿",
+            "柔粉泡泡袖設計，細節感更出眾"
+          ]
+          backgrounds=["#FFF0E7","#FBE8EF","#F8F0D5","#EAF1E7","#F0EAF8","#E8F1F6"]
+          Path("slides").mkdir(exist_ok=True)
+          for i,item in enumerate(items):
+              canvas=Image.new("RGB",(720,1280),backgrounds[i])
+              draw=ImageDraw.Draw(canvas)
+              draw.ellipse((560,-90,820,170),fill="#FFFFFF")
+              draw.ellipse((-110,1030,130,1270),fill="#FFFFFF")
+              draw.text((48,42),"亞緹服飾",font=ft(42),fill="#542E3A")
+              draw.text((50,100),"YATI  ·  DAILY STYLE",font=ft(17),fill="#80636A")
+              draw.rounded_rectangle((48,150,672,1050),radius=30,fill="#FFFFFF")
+              photo=Image.open(photo_dir/item["local"]).convert("RGB")
+              photo.thumbnail((570,820),Image.Resampling.LANCZOS)
+              x=(720-photo.width)//2
+              y=170+(850-photo.height)//2
+              canvas.paste(photo,(x,y))
+              draw=ImageDraw.Draw(canvas)
+              draw.text((48,1080),captions[i],font=ft(27),fill="#382B2E")
+              draw.text((50,1142),item["name"],font=ft(18),fill="#80636A")
+              draw.rounded_rectangle((48,1190,240,1245),radius=25,fill="#6D3548")
+              draw.text((75,1200),"一件免運",font=ft(22),fill="#FFFFFF")
+              draw.text((620,1204),f"{i+1:02d} / 06",font=ft(18),fill="#80636A",anchor="ra")
+              canvas.save(f"slides/slide_{i+1:02d}.png")
+          # Original synthesized lounge-style instrumental: no third-party recording or samples.
+          sr=44100
+          duration=20.0
+          chords=[[261.63,329.63,392.00,493.88],[220.00,261.63,329.63,392.00],[174.61,220.00,261.63,349.23],[196.00,246.94,293.66,392.00]]
+          melody=[523.25,587.33,659.25,587.33,523.25,493.88,440.00,493.88,523.25,587.33,659.25,587.33,523.25,493.88,440.00,392.00]
+          with wave.open("music.wav","wb") as audio:
+              audio.setnchannels(2); audio.setsampwidth(2); audio.setframerate(sr)
+              block=bytearray()
+              for n in range(int(sr*duration)):
+                  t=n/sr
+                  chord=chords[int(t//5)%len(chords)]
+                  pad=sum(math.sin(2*math.pi*f*t) for f in chord)/len(chord)*0.055
+                  beat=t%1.25
+                  note=melody[int(t/1.25)%len(melody)]
+                  piano=(math.sin(2*math.pi*note*beat)+0.28*math.sin(2*math.pi*note*2*beat)+0.10*math.sin(2*math.pi*note*3*beat))*math.exp(-beat*2.8)*0.055
+                  fade=min(1,t/1.0,(duration-t)/1.4)
+                  sample=int(max(-0.8,min(0.8,(pad+piano)*max(0,fade)))*32767)
+                  block.extend(struct.pack("<hh",sample,sample))
+                  if len(block)>=65536:
+                      audio.writeframesraw(block); block.clear()
+              if block: audio.writeframesraw(block)
+          args=["ffmpeg","-y"]
+          for n in range(1,7):
+              args += ["-loop","1","-framerate","30","-t","3.5","-i",f"slides/slide_{n:02d}.png"]
+          args += ["-i","music.wav"]
+          graph="[0:v][1:v]xfade=transition=fade:duration=0.2:offset=3.3[v1];"
+          for n in range(2,6):
+              graph += f"[v{n-1}][{n}:v]xfade=transition=fade:duration=0.2:offset={3.3*n}[v{n}];"
+          graph += "[v5]format=yuv420p[vout];[6:a]afade=t=in:st=0:d=1,afade=t=out:st=18.6:d=1.4[aout]"
+          name=os.environ["VIDEO_NAME"]
+          args += ["-filter_complex",graph,"-map","[vout]","-map","[aout]","-t","20","-r","30","-c:v","libx264","-preset","medium","-crf","22","-pix_fmt","yuv420p","-c:a","aac","-b:a","128k","-movflags","+faststart",name]
+          subprocess.run(args,check=True)
+          probe=subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration:stream=width,height","-of","json",name],text=True)
+          result=json.loads(probe)
+          seconds=float(result["format"]["duration"])
+          video=next(s for s in result["streams"] if s.get("codec_type")=="video")
+          if abs(seconds-20)>0.15 or video.get("width")!=720 or video.get("height")!=1280:
+              raise SystemExit("Video validation failed: "+json.dumps(result))
+          print("VIDEO_VERIFIED",name,"duration",seconds,"size",video["width"],"x",video["height"])
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: yati-456-next-six-inspection
@@ -93,4 +178,13 @@ jobs:
             photos/
             selected_photos.json
             contact-sheet.jpg
+            YATI_*.mp4
           retention-days: 2
+      - name: Publish verified video asset for existing Buffer and vidIQ workflow
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: yati-video-${{ github.run_id }}
+          name: YATI video ${{ github.run_id }}
+          prerelease: true
+          make_latest: false
+          files: YATI_*.mp4
