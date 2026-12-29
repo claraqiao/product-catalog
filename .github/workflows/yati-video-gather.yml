@@ -18,58 +18,66 @@ jobs:
           python-version: "3.11"
       - name: Install image dependencies
         run: python -m pip install requests pillow
-      - name: Read the verified six-photo batch from Drive 456
+      - name: Read Drive 456 inventory and select the next six after the verified anchor
         run: |
           python - <<'PY'
           import json, re, requests
           from pathlib import Path
           from io import BytesIO
-          from PIL import Image
+          from PIL import Image, ImageDraw
 
-          endpoint = "https://script.google.com/macros/s/AKfycbxWs4yB6G-c3cDILmSmE5Bu5-Q4JPCc4zv3mc6sCIKIkAgfIsoWo2_Vp-denXI9W5XC/exec"
-          response = requests.get(endpoint, params={"action":"peek"}, timeout=60)
-          response.raise_for_status()
-          payload = response.json()
-          if not isinstance(payload, dict):
-              raise SystemExit("STOP: Apps Script peek did not return an object: " + json.dumps(payload, ensure_ascii=False)[:2000])
-          # The currently deployed 456 endpoint returns {date,count,photos:[...]};
-          # newer revisions may return {ok,nextPhotos:[...]}.
-          selected = payload.get("nextPhotos") or payload.get("photos")
-          if not isinstance(selected, list) or len(selected) != 6:
-              raise SystemExit("STOP: Apps Script did not return exactly six photos: " + json.dumps(payload, ensure_ascii=False)[:2000])
-          first_name = payload.get("firstName") or selected[0].get("name")
-          last_name = payload.get("lastName") or selected[-1].get("name")
-          names = [x.get("name") for x in selected]
-          if not all(isinstance(n, str) for n in names):
-              raise SystemExit("STOP: Apps Script photo names are incomplete")
-          print("VERIFIED_SEQUENTIAL_BATCH", json.dumps(names, ensure_ascii=False))
-          out = Path("photos")
-          out.mkdir(exist_ok=True)
-          session = requests.Session()
-          for index, item in enumerate(selected, 1):
-              fid = item.get("id") or item.get("fileId") or item.get("file_id")
-              if not fid:
-                  raise SystemExit("STOP: photo ID missing for " + str(item.get("name")))
-              url = item.get("downloadUrl") or item.get("download_url") or item.get("url") or ("https://drive.google.com/uc?export=download&id=" + fid)
-              r = session.get(url, timeout=60)
-              r.raise_for_status()
-              if "text/html" in r.headers.get("content-type", "") and len(r.content) < 200000:
-                  m = re.search(r'name="confirm" value="([^"]+)"', r.text)
+          endpoint = "https://script.google.com/macros/s/AKfycbxWs4yB6G-c3DILmSmE5Bu5-Q4JPCc4zv3mc6sCIKIkAgfIsoWo2_Vp-denXI9W5XC/exec"
+          anchor = "2578-1.JPG"
+          r = requests.get(endpoint, params={"action":"inventory"}, timeout=60)
+          r.raise_for_status()
+          payload = r.json()
+          inventory = payload.get("photos") if isinstance(payload, dict) else None
+          if not isinstance(inventory, list):
+              raise SystemExit("STOP: Drive 456 inventory did not return a photos list")
+          names = [x.get("name") for x in inventory if isinstance(x,dict)]
+          if len(names) != len(inventory) or not all(isinstance(n,str) for n in names):
+              raise SystemExit("STOP: Drive 456 inventory contains incomplete filenames")
+          if anchor not in names:
+              raise SystemExit("STOP: verified anchor missing from Drive 456 inventory: " + anchor)
+          start = names.index(anchor) + 1
+          selected = inventory[start:start+6]
+          if len(selected) != 6:
+              raise SystemExit("STOP: fewer than six photos follow verified anchor")
+          print("VERIFIED_NEXT_SIX", json.dumps([x["name"] for x in selected], ensure_ascii=False))
+          out=Path("photos"); out.mkdir(exist_ok=True)
+          session=requests.Session()
+          for i,item in enumerate(selected,1):
+              fid=item.get("id") or item.get("fileId") or item.get("file_id")
+              if not fid: raise SystemExit("STOP: missing Drive file ID for "+item["name"])
+              url=item.get("downloadUrl") or item.get("download_url") or ("https://drive.google.com/uc?export=download&id="+fid)
+              image=session.get(url,timeout=60); image.raise_for_status()
+              if "text/html" in image.headers.get("content-type","") and len(image.content)<200000:
+                  m=re.search(r'name="confirm" value="([^"]+)"',image.text)
                   if m:
-                      r = session.get(url + "&confirm=" + m.group(1), timeout=60)
-                      r.raise_for_status()
-              data = r.content
-              im = Image.open(BytesIO(data))
-              im.verify()
-              safe = re.sub(r"[^A-Za-z0-9._-]+", "_", item["name"])
-              local_name = f"{index:02d}_{safe}"
-              (out / local_name).write_bytes(data)
-              item["local"] = local_name
-              print(f"VERIFIED {index}/6: {item['name']}")
-          Path("selected_photos.json").write_text(json.dumps({
-              "firstName":first_name, "lastName":last_name, "photos":selected
-          }, ensure_ascii=False, indent=2))
+                      image=session.get(url+"&confirm="+m.group(1),timeout=60); image.raise_for_status()
+              Image.open(BytesIO(image.content)).verify()
+              safe=re.sub(r"[^A-Za-z0-9._-]+","_",item["name"])
+              item["local"]=f"{i:02d}_{safe}"
+              (out/item["local"]).write_bytes(image.content)
+              print("PHOTO_OK",i,item["name"],fid)
+          Path("selected_photos.json").write_text(json.dumps({"anchor":anchor,"firstName":selected[0]["name"],"lastName":selected[-1]["name"],"photos":selected},ensure_ascii=False,indent=2))
+          tiles=[]
+          for item in selected:
+              im=Image.open(out/item["local"]).convert("RGB"); im.thumbnail((300,390))
+              tile=Image.new("RGB",(320,440),"white"); tile.paste(im,((320-im.width)//2,8))
+              ImageDraw.Draw(tile).text((10,412),item["name"],fill="black"); tiles.append(tile)
+          sheet=Image.new("RGB",(960,880),(235,235,235))
+          for i,t in enumerate(tiles): sheet.paste(t,((i%3)*320,(i//3)*440))
+          sheet.save("contact-sheet.jpg",quality=92)
           PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: yati-456-next-six-inspection
+          path: |
+            photos/
+            selected_photos.json
+            contact-sheet.jpg
+          retention-days: 2
       - name: Generate the proven original instrumental soundtrack
         run: |
           python - <<'PY'
