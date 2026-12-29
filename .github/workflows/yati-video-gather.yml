@@ -165,7 +165,7 @@ jobs:
           name="YATI_"+datetime.now(ZoneInfo("Asia/Taipei")).strftime("%Y%m%d")+".mp4"
           args += ["-filter_complex",graph,"-map","[vout]","-map","[aout]","-t","20","-r","30","-c:v","libx264","-preset","medium","-crf","22","-pix_fmt","yuv420p","-c:a","aac","-b:a","128k","-movflags","+faststart",name]
           subprocess.run(args,check=True)
-          probe=subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration:stream=width,height","-of","json",name],text=True)
+          probe=subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration:stream=codec_type,width,height","-of","json",name],text=True)
           result=json.loads(probe)
           seconds=float(result["format"]["duration"])
           video=next(s for s in result["streams"] if s.get("codec_type")=="video")
