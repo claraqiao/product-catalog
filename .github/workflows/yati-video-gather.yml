@@ -28,9 +28,17 @@ jobs:
 
           endpoint = "https://script.google.com/macros/s/AKfycbxWs4yB6G-c3DILmSmE5Bu5-Q4JPCc4zv3mc6sCIKIkAgfIsoWo2_Vp-denXI9W5XC/exec"
           anchor = "2578-1.JPG"
-          r = requests.get(endpoint + "/dev", timeout=60)
+          r = requests.get("https://drive.google.com/drive/folders/1tqHYmbzvfsK1C1kl-7BYLPJIRVwzPaHK", timeout=60)
           r.raise_for_status()
-          payload = r.json()
+          html = r.text
+          print("DRIVE_STATUS",r.status_code,"FINAL_URL",r.url,"CONTENT_TYPE",r.headers.get("content-type"),"LENGTH",len(html))
+          print("HAS_2578_ANCHOR","2578-1.JPG" in html)
+          print("IMAGE_NAMES",re.findall(r"[A-Za-z0-9_-]{2,}\.(?:jpe?g|png|webp|heic)",html,re.I)[:100])
+          print("ID_COUNT",len(set(re.findall(r"[A-Za-z0-9_-]{25,}",html))))
+          for term in ["2578-1.JPG","2578","2600","2717.JPG"]:
+              pos=html.find(term)
+              if pos>=0: print("CONTEXT",term,html[max(0,pos-250):pos+450].replace("\n"," "))
+          raise SystemExit("DRIVE_LISTING_PROBE_COMPLETE")
           inventory = payload.get("photos") if isinstance(payload, dict) else None
           if not isinstance(inventory, list):
               raise SystemExit("STOP: Drive 456 inventory did not return a photos list")
