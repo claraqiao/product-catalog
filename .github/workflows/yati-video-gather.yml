@@ -135,24 +135,37 @@ jobs:
               draw.text((75,1200),"一件免運",font=ft(22),fill="#FFFFFF")
               draw.text((620,1204),f"{i+1:02d} / 06",font=ft(18),fill="#80636A",anchor="ra")
               canvas.save(f"slides/slide_{i+1:02d}.png")
-          # Download only the user's selected Mixkit track; fail closed if not found.
-          import requests, re
-          music_page=requests.get("https://r.jina.ai/http://pixabay.com/music/modern-classical-background-fashion-617544/",headers={"User-Agent":"Mozilla/5.0"},timeout=60)
-          music_page.raise_for_status()
-          page_html=music_page.text
-          urls=re.findall(r"https?:(?:\\?/){2}cdn\.pixabay\.com/audio/[^\\\"'<> ]+?\.mp3",page_html)
-          urls=[u.replace("\\/", "/").replace("&amp;","&") for u in urls]
-          matches=list(dict.fromkeys(urls))
-          if len(matches) != 1:
-              raise SystemExit("STOP: could not uniquely retrieve the MP3 embedded on the selected Pixabay track page; no substitute music will be used")
-          music_url=matches[0]
-          audio=requests.get(music_url,headers={"User-Agent":"Mozilla/5.0"},timeout=60)
+          # Retrieve the exact approved track from Incompetech's official machine-readable catalog.
+          import requests
+          catalog_url="https://incompetech.com/music/royalty-free/pieces.json"
+          catalog_response=requests.get(catalog_url,headers={"User-Agent":"Mozilla/5.0 YATI-video-workflow"},timeout=60)
+          catalog_response.raise_for_status()
+          catalog=catalog_response.json()
+          if isinstance(catalog,dict):
+              tracks=catalog.get("tracks") or catalog.get("music") or catalog.get("items") or []
+          elif isinstance(catalog,list):
+              tracks=catalog
+          else:
+              raise SystemExit("STOP: unexpected official Incompetech catalog format")
+          matches=[t for t in tracks if str(t.get("isrc","")).strip()=="USUAN1100044" and t.get("title")=="There is Romance"]
+          if len(matches)!=1:
+              raise SystemExit("STOP: exact approved track not uniquely found in official catalog")
+          track=matches[0]
+          music_url=track.get("url")
+          if not music_url:
+              filename=track.get("filename")
+              if not filename: raise SystemExit("STOP: official catalog has no MP3 URL or filename")
+              music_url="https://incompetech.com/music/royalty-free/mp3-royaltyfree/"+filename
+          license_url=str(track.get("license",""))
+          credit=track.get("credit") or 'There is Romance Kevin MacLeod (incompetech.com) Licensed under Creative Commons: By Attribution 4.0 https://creativecommons.org/licenses/by/4.0/'
+          audio=requests.get(music_url,headers={"User-Agent":"Mozilla/5.0 YATI-video-workflow"},timeout=90)
           audio.raise_for_status()
           Path("music.mp3").write_bytes(audio.content)
           probe_audio=subprocess.run(["ffprobe","-v","error","-select_streams","a:0","-show_entries","stream=codec_name","-of","default=nw=1:nk=1","music.mp3"],capture_output=True,text=True)
           if probe_audio.returncode != 0 or not probe_audio.stdout.strip() or len(audio.content)<100000:
-              raise SystemExit("STOP: selected Pixabay audio failed MP3 validation")
-          print("SELECTED_MUSIC_VERIFIED Background Fashion — AtlasAudio — Pixabay Content License",music_url,len(audio.content))
+              raise SystemExit("STOP: selected Incompetech audio failed MP3 validation")
+          Path("music-attribution.txt").write_text(str(credit)+"\\nSource: "+music_url+"\\nLicense: "+license_url,encoding="utf-8")
+          print("SELECTED_MUSIC_VERIFIED",track.get("title"),"— Kevin MacLeod —",license_url,music_url,len(audio.content))
           args=["ffmpeg","-y"]
           for n in range(1,7):
               args += ["-loop","1","-framerate","30","-t","3.5","-i",f"slides/slide_{n:02d}.png"]
