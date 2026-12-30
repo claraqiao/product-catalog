@@ -79,9 +79,9 @@ jobs:
               except Exception as e:
                   print("SKIP_NON_IMAGE_OR_UNREADABLE",item["name"],str(e)[:160])
           if len(selected)!=6:
-              raise SystemExit("STOP: fewer than six readable image files after 2578-1.JPG")
+              raise SystemExit("STOP: fewer than six readable image files after ${anchor}")
           print("VERIFIED_NEXT_SIX",json.dumps([x["name"] for x in selected],ensure_ascii=False))
-          Path("selected_photos.json").write_text(json.dumps({"anchor":"2578-1.JPG","firstName":selected[0]["name"],"lastName":selected[-1]["name"],"photos":selected},ensure_ascii=False,indent=2))
+          Path("selected_photos.json").write_text(json.dumps({"anchor":anchor,"firstName":selected[0]["name"],"lastName":selected[-1]["name"],"photos":selected},ensure_ascii=False,indent=2))
           tiles=[]
           for item in selected:
               im=Image.open(out/item["local"]).convert("RGB"); im.thumbnail((300,390))
@@ -135,31 +135,28 @@ jobs:
               draw.text((75,1200),"一件免運",font=ft(22),fill="#FFFFFF")
               draw.text((620,1204),f"{i+1:02d} / 06",font=ft(18),fill="#80636A",anchor="ra")
               canvas.save(f"slides/slide_{i+1:02d}.png")
-          # Original synthesized lounge-style instrumental: no third-party recording or samples.
-          sr=44100
-          duration=20.0
-          chords=[[261.63,329.63,392.00,493.88],[220.00,261.63,329.63,392.00],[174.61,220.00,261.63,349.23],[196.00,246.94,293.66,392.00]]
-          melody=[523.25,587.33,659.25,587.33,523.25,493.88,440.00,493.88,523.25,587.33,659.25,587.33,523.25,493.88,440.00,392.00]
-          with wave.open("music.wav","wb") as audio:
-              audio.setnchannels(2); audio.setsampwidth(2); audio.setframerate(sr)
-              block=bytearray()
-              for n in range(int(sr*duration)):
-                  t=n/sr
-                  chord=chords[int(t//5)%len(chords)]
-                  pad=sum(math.sin(2*math.pi*f*t) for f in chord)/len(chord)*0.055
-                  beat=t%1.25
-                  note=melody[int(t/1.25)%len(melody)]
-                  piano=(math.sin(2*math.pi*note*beat)+0.28*math.sin(2*math.pi*note*2*beat)+0.10*math.sin(2*math.pi*note*3*beat))*math.exp(-beat*2.8)*0.055
-                  fade=min(1,t/1.0,(duration-t)/1.4)
-                  sample=int(max(-0.8,min(0.8,(pad+piano)*max(0,fade)))*32767)
-                  block.extend(struct.pack("<hh",sample,sample))
-                  if len(block)>=65536:
-                      audio.writeframesraw(block); block.clear()
-              if block: audio.writeframesraw(block)
+          # Download only the user's selected Mixkit track; fail closed if not found.
+          import requests, re
+          music_page=requests.get("https://mixkit.co/free-stock-music/country/",headers={"User-Agent":"Mozilla/5.0"},timeout=45)
+          music_page.raise_for_status()
+          page_html=music_page.text
+          urls=re.findall(r"https?:\\?/\\?/assets\\.mixkit\\.co/music/preview/[^\\\"'<> ]+?\\.mp3",page_html)
+          urls=[u.replace("\\/", "/").replace("&amp;","&") for u in urls]
+          matches=[u for u in urls if "fun-at-the-farm" in u.lower()]
+          if len(set(matches)) != 1:
+              raise SystemExit("STOP: could not uniquely retrieve the selected 'Fun at the Farm' MP3 from Mixkit; no substitute music will be used")
+          music_url=matches[0]
+          audio=requests.get(music_url,headers={"User-Agent":"Mozilla/5.0"},timeout=60)
+          audio.raise_for_status()
+          Path("music.mp3").write_bytes(audio.content)
+          probe_audio=subprocess.run(["ffprobe","-v","error","-select_streams","a:0","-show_entries","stream=codec_name","-of","default=nw=1:nk=1","music.mp3"],capture_output=True,text=True)
+          if probe_audio.returncode != 0 or not probe_audio.stdout.strip() or len(audio.content)<100000:
+              raise SystemExit("STOP: selected Mixkit audio failed MP3 validation")
+          print("SELECTED_MUSIC_VERIFIED Fun at the Farm — Michael Ramir C. — Mixkit License",music_url,len(audio.content))
           args=["ffmpeg","-y"]
           for n in range(1,7):
               args += ["-loop","1","-framerate","30","-t","3.5","-i",f"slides/slide_{n:02d}.png"]
-          args += ["-i","music.wav"]
+          args += ["-i","music.mp3"]
           graph="[0:v][1:v]xfade=transition=fade:duration=0.2:offset=3.3[v1];"
           for n in range(2,6):
               graph += f"[v{n-1}][{n}:v]xfade=transition=fade:duration=0.2:offset={3.3*n}[v{n}];"
