@@ -137,10 +137,10 @@ jobs:
               canvas.save(f"slides/slide_{i+1:02d}.png")
           # Download only the user's selected Mixkit track; fail closed if not found.
           import requests, re
-          music_page=requests.get("https://pixabay.com/music/modern-classical-background-fashion-617544/",headers={"User-Agent":"Mozilla/5.0"},timeout=45)
+          music_page=requests.get("https://r.jina.ai/http://pixabay.com/music/modern-classical-background-fashion-617544/",headers={"User-Agent":"Mozilla/5.0"},timeout=60)
           music_page.raise_for_status()
           page_html=music_page.text
-          urls=re.findall(r"https?:\\?/\\?/cdn\\.pixabay\\.com/audio/[^\\\"'<> ]+?\\.mp3",page_html)
+          urls=re.findall(r"https?:(?:\\?/){2}cdn\.pixabay\.com/audio/[^\\\"'<> ]+?\.mp3",page_html)
           urls=[u.replace("\\/", "/").replace("&amp;","&") for u in urls]
           matches=list(dict.fromkeys(urls))
           if len(matches) != 1:
