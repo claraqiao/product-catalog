@@ -54,9 +54,9 @@ jobs:
               return len(aa)-len(bb)
           ordered=sorted(pairs.values(),key=cmp_to_key(lambda x,y:natural_compare(x["name"],y["name"])))
           names=[x["name"] for x in ordered]
-          if "2578-1.JPG" not in names:
-              raise SystemExit("STOP: verified 2578-1.JPG anchor not found in Drive 456")
-          start=names.index("2578-1.JPG")+1
+          if anchor not in names:
+              raise SystemExit("STOP: verified cursor anchor not found in Drive 456: "+anchor)
+          start=names.index(anchor)+1
           out=Path("photos"); out.mkdir(exist_ok=True)
           session=requests.Session()
           selected=[]
@@ -79,7 +79,7 @@ jobs:
               except Exception as e:
                   print("SKIP_NON_IMAGE_OR_UNREADABLE",item["name"],str(e)[:160])
           if len(selected)!=6:
-              raise SystemExit("STOP: fewer than six readable image files after ${anchor}")
+              raise SystemExit("STOP: fewer than six readable image files after "+anchor)
           print("VERIFIED_NEXT_SIX",json.dumps([x["name"] for x in selected],ensure_ascii=False))
           Path("selected_photos.json").write_text(json.dumps({"anchor":anchor,"firstName":selected[0]["name"],"lastName":selected[-1]["name"],"photos":selected},ensure_ascii=False,indent=2))
           tiles=[]
@@ -137,22 +137,22 @@ jobs:
               canvas.save(f"slides/slide_{i+1:02d}.png")
           # Download only the user's selected Mixkit track; fail closed if not found.
           import requests, re
-          music_page=requests.get("https://mixkit.co/free-stock-music/country/",headers={"User-Agent":"Mozilla/5.0"},timeout=45)
+          music_page=requests.get("https://pixabay.com/music/modern-classical-background-fashion-617544/",headers={"User-Agent":"Mozilla/5.0"},timeout=45)
           music_page.raise_for_status()
           page_html=music_page.text
-          urls=re.findall(r"https?:\\?/\\?/assets\\.mixkit\\.co/music/preview/[^\\\"'<> ]+?\\.mp3",page_html)
+          urls=re.findall(r"https?:\\?/\\?/cdn\\.pixabay\\.com/audio/[^\\\"'<> ]+?\\.mp3",page_html)
           urls=[u.replace("\\/", "/").replace("&amp;","&") for u in urls]
-          matches=[u for u in urls if "fun-at-the-farm" in u.lower()]
-          if len(set(matches)) != 1:
-              raise SystemExit("STOP: could not uniquely retrieve the selected 'Fun at the Farm' MP3 from Mixkit; no substitute music will be used")
+          matches=list(dict.fromkeys(urls))
+          if len(matches) != 1:
+              raise SystemExit("STOP: could not uniquely retrieve the MP3 embedded on the selected Pixabay track page; no substitute music will be used")
           music_url=matches[0]
           audio=requests.get(music_url,headers={"User-Agent":"Mozilla/5.0"},timeout=60)
           audio.raise_for_status()
           Path("music.mp3").write_bytes(audio.content)
           probe_audio=subprocess.run(["ffprobe","-v","error","-select_streams","a:0","-show_entries","stream=codec_name","-of","default=nw=1:nk=1","music.mp3"],capture_output=True,text=True)
           if probe_audio.returncode != 0 or not probe_audio.stdout.strip() or len(audio.content)<100000:
-              raise SystemExit("STOP: selected Mixkit audio failed MP3 validation")
-          print("SELECTED_MUSIC_VERIFIED Fun at the Farm — Michael Ramir C. — Mixkit License",music_url,len(audio.content))
+              raise SystemExit("STOP: selected Pixabay audio failed MP3 validation")
+          print("SELECTED_MUSIC_VERIFIED Background Fashion — AtlasAudio — Pixabay Content License",music_url,len(audio.content))
           args=["ffmpeg","-y"]
           for n in range(1,7):
               args += ["-loop","1","-framerate","30","-t","3.5","-i",f"slides/slide_{n:02d}.png"]
