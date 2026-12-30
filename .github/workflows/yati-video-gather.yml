@@ -10,7 +10,7 @@ permissions:
   contents: write
 jobs:
   gather:
-    if: ${{ github.event_name != 'push' || !contains(github.event.head_commit.message, 'cursor') }}
+    if: true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
