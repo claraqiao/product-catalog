@@ -107,12 +107,12 @@ jobs:
           font="/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
           def ft(size): return ImageFont.truetype(font,size)
           captions=[
-            "酒紅針織開襟，搭出俐落層次",
-            "輕透紫調上衣，柔美又有氣質",
-            "暖棕荷葉襬，穿出溫柔線條",
-            "粉藍雙色襯衫，清爽通勤好搭配",
-            "寬鬆剪裁與七分袖，日常自在穿",
-            "淡紫泡袖設計，細節感更出眾"
+            "咖啡色上衣搭配條紋披肩領，層次感自然",
+            "焦糖棕上衣搭配條紋領巾，溫暖耐看",
+            "細條紋側綁帶上衣，修飾腰線更俐落",
+            "藍灰條紋側綁帶，休閒穿搭有型",
+            "灰色蝴蝶結針織外套，搭配百褶裙",
+            "白色荷葉領拼接棕色上衣，優雅有細節"
           ]
           backgrounds=["#FFF0E7","#FBE8EF","#F8F0D5","#EAF1E7","#F0EAF8","#E8F1F6"]
           Path("slides").mkdir(exist_ok=True)
