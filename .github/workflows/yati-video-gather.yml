@@ -30,6 +30,9 @@ jobs:
           from PIL import Image, ImageDraw
 
           endpoint = "https://script.google.com/macros/s/AKfycbxWs4yB6G-c3DILmSmE5Bu5-Q4JPCc4zv3mc6sCIKIkAgfIsoWo2_Vp-denXI9W5XC/exec"
+          api = requests.get(endpoint, timeout=60)
+          print("APPS_SCRIPT_STATUS", api.status_code, "FINAL_URL", api.url, "CONTENT_TYPE", api.headers.get("content-type",""))
+          print("APPS_SCRIPT_BODY", api.text[:2500].replace("\\n"," ") )
           cursor_path = Path("scripts/yati-drive-456/cursor.json")
           cursor = json.loads(cursor_path.read_text(encoding="utf-8")) if cursor_path.exists() else {}
           start_at = cursor.get("startAtName")
