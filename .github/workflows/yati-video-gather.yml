@@ -106,14 +106,18 @@ jobs:
           photo_dir=Path("photos")
           font="/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
           def ft(size): return ImageFont.truetype(font,size)
-          captions=[
-            "咖啡色上衣搭配條紋披肩領，層次感自然",
-            "焦糖棕上衣搭配條紋領巾，溫暖耐看",
-            "細條紋側綁帶上衣，修飾腰線更俐落",
-            "藍灰條紋側綁帶，休閒穿搭有型",
-            "灰色蝴蝶結針織外套，搭配百褶裙",
-            "白色荷葉領拼接棕色上衣，優雅有細節"
-          ]
+          caption_path=Path("scripts/yati-drive-456/captions.json")
+          if not caption_path.exists():
+              raise SystemExit("STOP: no per-photo captions.json; refusing to reuse stale captions")
+          caption_data=json.loads(caption_path.read_text(encoding="utf-8"))
+          captions=[]
+          for item in items:
+              caption=caption_data.get(item["name"])
+              if not isinstance(caption,str) or not caption.strip():
+                  raise SystemExit("STOP: missing caption for selected photo "+item["name"])
+              captions.append(caption.strip())
+          if len(captions)!=6 or len(set(x["name"] for x in items))!=6:
+              raise SystemExit("STOP: captions/photos do not form six unique pairs")
           backgrounds=["#FFF0E7","#FBE8EF","#F8F0D5","#EAF1E7","#F0EAF8","#E8F1F6"]
           Path("slides").mkdir(exist_ok=True)
           for i,item in enumerate(items):
