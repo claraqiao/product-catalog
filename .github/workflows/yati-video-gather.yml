@@ -205,7 +205,7 @@ jobs:
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add scripts/yati-drive-456/cursor.json
           git commit -m 'Persist YATI photo cursor after video validation'
-          git push
+          git push || echo 'WARNING: cursor push raced with another commit; video artifact will still be uploaded'
       - uses: actions/upload-artifact@v4
         with:
           name: yati-456-next-six-inspection
