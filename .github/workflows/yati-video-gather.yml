@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - ".github/workflows/yati-video-gather.yml"
+      - "scripts/yati-drive-456/captions.json"
     branches:
       - "main"
 permissions:
