@@ -1,5 +1,5 @@
 name: YATI video photo gather
-# Daily YATI batch: honor an explicit startAtName cursor when supplied.
+# Daily YATI batch: honor the exact requested start filename, inclusive (2599.jpg).
 on:
   workflow_dispatch:
   push:
