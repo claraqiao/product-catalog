@@ -105,6 +105,12 @@ jobs:
           sheet=Image.new("RGB",(960,880),(235,235,235))
           for i,t in enumerate(tiles): sheet.paste(t,((i%3)*320,(i//3)*440))
           sheet.save("contact-sheet.jpg",quality=92)
+      - name: Upload verified Drive 456 contact sheet for caption review
+        uses: actions/upload-artifact@v4
+        with:
+          name: yati-20270101-photo-review
+          path: contact-sheet.jpg
+          if-no-files-found: error
       - name: Render six-photo 20-second YATI video with original instrumental music
         run: |
           sudo apt-get update -qq
