@@ -1,4 +1,5 @@
 name: YATI video photo gather
+# Manual trigger for the existing daily workflow: 2026-12-31 (no workflow logic changed).
 on:
   workflow_dispatch:
   push:
