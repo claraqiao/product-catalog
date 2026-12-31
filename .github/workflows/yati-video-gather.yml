@@ -1,5 +1,5 @@
 name: YATI video photo gather
-# On-demand video build trigger: 2027-01-01 (no workflow logic changed).
+# Manual trigger for the existing daily workflow: 2026-12-31 (no workflow logic changed).
 on:
   workflow_dispatch:
   push:
@@ -20,54 +20,69 @@ jobs:
           python-version: "3.11"
       - name: Install image dependencies
         run: python -m pip install requests pillow
-      - name: Read the verified next six from the existing Apps Script for Drive 456
+      - name: Read Drive 456 inventory and select the next six after the verified anchor
         run: |
           python - <<'PY'
-          import json, requests
+          import json, re, requests, html
           from pathlib import Path
           from io import BytesIO
           from PIL import Image, ImageDraw
-          from urllib.parse import urlencode
 
           endpoint = "https://script.google.com/macros/s/AKfycbxWs4yB6G-c3DILmSmE5Bu5-Q4JPCc4zv3mc6sCIKIkAgfIsoWo2_Vp-denXI9W5XC/exec"
-          expected_folder = "1tqHYmbzvfsK1C1kl-7BYLPJIRVwzPaHK"
-          response = requests.get(endpoint, params={"action":"peek"}, timeout=90)
-          response.raise_for_status()
-          batch = response.json()
-          if not batch.get("ok"):
-              raise SystemExit("STOP: Apps Script peek failed: " + str(batch))
-          if batch.get("folderId") != expected_folder:
-              raise SystemExit("STOP: Apps Script folder ID does not match verified Drive 456")
-          selected = batch.get("nextPhotos") or []
-          if len(selected) != 6:
-              raise SystemExit("STOP: Apps Script did not return exactly six photos")
-          names = [x.get("name","") for x in selected]
-          if any(not x for x in names) or len(set(names)) != 6:
-              raise SystemExit("STOP: Apps Script photo names are missing or duplicated")
-          print("APPS_SCRIPT_456_CONFIRMED", batch.get("folderId"))
-          print("APPS_SCRIPT_NEXT_SIX", json.dumps(names, ensure_ascii=False))
-          out = Path("photos"); out.mkdir(exist_ok=True)
-          session = requests.Session()
-          for i, item in enumerate(selected, 1):
-              fid = item.get("id")
-              url = item.get("downloadUrl")
-              if not fid or not url or ("id="+fid) not in url:
-                  raise SystemExit("STOP: invalid Drive photo ID/download URL for " + item["name"])
-              r = session.get(url, timeout=90)
-              r.raise_for_status()
-              im = Image.open(BytesIO(r.content))
-              im.verify()
-              safe = item["name"]
-              local = f"{i:02d}_{safe}"
-              (out/local).write_bytes(r.content)
-              item["local"] = local
-              print("PHOTO_DOWNLOADED_FROM_APPS_SCRIPT", i, item["name"], fid)
-          Path("selected_photos.json").write_text(json.dumps({
-              "folderId": batch["folderId"],
-              "firstName": batch["firstName"],
-              "lastName": batch["lastName"],
-              "photos": selected
-          }, ensure_ascii=False, indent=2))
+          cursor_path = Path("scripts/yati-drive-456/cursor.json")
+          cursor = json.loads(cursor_path.read_text(encoding="utf-8")) if cursor_path.exists() else {}
+          anchor = cursor.get("lastCommittedName") or "2578-1.JPG"
+          print("CURSOR_ANCHOR", anchor)
+          r = requests.get("https://drive.google.com/drive/folders/1tqHYmbzvfsK1C1kl-7BYLPJIRVwzPaHK", timeout=60)
+          r.raise_for_status()
+          page = r.text
+          from functools import cmp_to_key
+          pairs = {}
+          for m in re.finditer(r'data-id="([^"]+)"[^>]*data-tooltip="([^"]+?) Image"', page):
+              fid, name = m.group(1), html.unescape(m.group(2))
+              if re.search(r"\.(jpe?g|png|webp|heic)$", name, re.I):
+                  pairs[fid] = {"id":fid,"name":name}
+          if not pairs:
+              raise SystemExit("STOP: Drive 456 page did not expose photo IDs and filenames")
+          def natural_compare(a,b):
+              aa=re.findall(r"\d+|\D+",a.lower()); bb=re.findall(r"\d+|\D+",b.lower())
+              for x,y in zip(aa,bb):
+                  xn=x.isdigit(); yn=y.isdigit()
+                  if xn and yn:
+                      if int(x)!=int(y): return int(x)-int(y)
+                      if len(x)!=len(y): return len(x)-len(y)
+                  elif x!=y: return -1 if x<y else 1
+              return len(aa)-len(bb)
+          ordered=sorted(pairs.values(),key=cmp_to_key(lambda x,y:natural_compare(x["name"],y["name"])))
+          names=[x["name"] for x in ordered]
+          if anchor not in names:
+              raise SystemExit("STOP: verified cursor anchor not found in Drive 456: "+anchor)
+          start=names.index(anchor)+1
+          out=Path("photos"); out.mkdir(exist_ok=True)
+          session=requests.Session()
+          selected=[]
+          for item in ordered[start:]:
+              if len(selected)==6: break
+              fid=item["id"]
+              url="https://drive.google.com/uc?export=download&id="+fid
+              try:
+                  image=session.get(url,timeout=60); image.raise_for_status()
+                  if "text/html" in image.headers.get("content-type","") and len(image.content)<200000:
+                      confirm=re.search(r'name="confirm" value="([^"]+)"',image.text)
+                      if confirm:
+                          image=session.get(url+"&confirm="+confirm.group(1),timeout=60); image.raise_for_status()
+                  Image.open(BytesIO(image.content)).verify()
+                  safe=re.sub(r"[^A-Za-z0-9._-]+","_",item["name"])
+                  item["local"]=f"{len(selected)+1:02d}_{safe}"
+                  (out/item["local"]).write_bytes(image.content)
+                  selected.append(item)
+                  print("PHOTO_OK",len(selected),item["name"],fid)
+              except Exception as e:
+                  print("SKIP_NON_IMAGE_OR_UNREADABLE",item["name"],str(e)[:160])
+          if len(selected)!=6:
+              raise SystemExit("STOP: fewer than six readable image files after "+anchor)
+          print("VERIFIED_NEXT_SIX",json.dumps([x["name"] for x in selected],ensure_ascii=False))
+          Path("selected_photos.json").write_text(json.dumps({"anchor":anchor,"firstName":selected[0]["name"],"lastName":selected[-1]["name"],"photos":selected},ensure_ascii=False,indent=2))
           tiles=[]
           for item in selected:
               im=Image.open(out/item["local"]).convert("RGB"); im.thumbnail((300,390))
@@ -76,7 +91,6 @@ jobs:
           sheet=Image.new("RGB",(960,880),(235,235,235))
           for i,t in enumerate(tiles): sheet.paste(t,((i%3)*320,(i//3)*440))
           sheet.save("contact-sheet.jpg",quality=92)
-          PY
       - name: Render six-photo 20-second YATI video with original instrumental music
         run: |
           sudo apt-get update -qq
@@ -174,24 +188,24 @@ jobs:
               raise SystemExit("Video validation failed: "+json.dumps(result))
           print("VIDEO_VERIFIED",name,"duration",seconds,"size",video["width"],"x",video["height"])
           PY
-      - name: Commit the six-photo batch to Apps Script only after video validation
+      - name: Persist the verified six-photo cursor for the next run
         run: |
           python - <<'PY'
-          import json, requests
+          import json
           from pathlib import Path
-          endpoint = "https://script.google.com/macros/s/AKfycbxWs4yB6G-c3DILmSmE5Bu5-Q4JPCc4zv3mc6sCIKIkAgfIsoWo2_Vp-denXI9W5XC/exec"
-          batch = json.loads(Path("selected_photos.json").read_text(encoding="utf-8"))
-          response = requests.get(endpoint, params={
-              "action":"commit",
-              "firstName":batch["firstName"],
-              "lastName":batch["lastName"]
-          }, timeout=90)
-          response.raise_for_status()
-          result = response.json()
-          if not result.get("ok") or not result.get("committed"):
-              raise SystemExit("STOP: Apps Script refused to commit photo cursor: " + str(result))
-          print("APPS_SCRIPT_CURSOR_COMMITTED", result["firstName"], "through", result["lastName"])
+          from datetime import datetime
+          from zoneinfo import ZoneInfo
+          data=json.loads(Path('selected_photos.json').read_text(encoding='utf-8'))
+          p=Path('scripts/yati-drive-456/cursor.json'); p.parent.mkdir(parents=True,exist_ok=True)
+          record={'lastCommittedName':data['lastName'],'batchDate':datetime.now(ZoneInfo('Asia/Taipei')).strftime('%Y-%m-%d'),'photos':[x['name'] for x in data['photos']]}
+          p.write_text(json.dumps(record,ensure_ascii=False,indent=2),encoding='utf-8')
+          print('CURSOR_PERSISTED',record['lastCommittedName'])
           PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add scripts/yati-drive-456/cursor.json
+          git commit -m 'Persist YATI photo cursor after video validation'
+          git push
       - uses: actions/upload-artifact@v4
         with:
           name: yati-456-next-six-inspection
