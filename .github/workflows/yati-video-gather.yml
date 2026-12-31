@@ -32,8 +32,9 @@ jobs:
           endpoint = "https://script.google.com/macros/s/AKfycbxWs4yB6G-c3DILmSmE5Bu5-Q4JPCc4zv3mc6sCIKIkAgfIsoWo2_Vp-denXI9W5XC/exec"
           cursor_path = Path("scripts/yati-drive-456/cursor.json")
           cursor = json.loads(cursor_path.read_text(encoding="utf-8")) if cursor_path.exists() else {}
-          anchor = cursor.get("lastCommittedName") or "2578-1.JPG"
-          print("CURSOR_ANCHOR", anchor)
+          start_at = cursor.get("startAtName")
+          anchor = start_at or cursor.get("lastCommittedName") or "2578-1.JPG"
+          print("CURSOR_ANCHOR", anchor, "MODE", "start-at" if start_at else "after-anchor")
           r = requests.get("https://drive.google.com/drive/folders/1tqHYmbzvfsK1C1kl-7BYLPJIRVwzPaHK", timeout=60)
           r.raise_for_status()
           page = r.text
@@ -58,7 +59,7 @@ jobs:
           names=[x["name"] for x in ordered]
           if anchor not in names:
               raise SystemExit("STOP: verified cursor anchor not found in Drive 456: "+anchor)
-          start=names.index(anchor)+1
+          start=names.index(anchor) if start_at else names.index(anchor)+1
           out=Path("photos"); out.mkdir(exist_ok=True)
           session=requests.Session()
           selected=[]
