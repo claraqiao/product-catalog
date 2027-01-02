@@ -21,7 +21,7 @@ jobs:
           python-version: "3.11"
       - name: Install image dependencies
         run: python -m pip install requests pillow
-      - name: Read Drive 456 inventory and select the next six after the verified anchor
+      - name: Read Drive 456 inventory: next six product numbers, every photo variant
         run: |
           python - <<'PY'
           import json, re, requests, html
@@ -112,7 +112,7 @@ jobs:
                   print("PHOTO_OK",len(selected),item["name"],fid)
               except Exception as e:
                   raise SystemExit("STOP: could not read required color/product photo "+item["name"]+": "+str(e)[:160])
-          print("VERIFIED_SIX_PRODUCT_NUMBERS",json.dumps(product_numbers,ensure_ascii=False))
+          print("VERIFIED_SIX_PRODUCT_NUMBERS_ALL_VARIANTS",json.dumps(product_numbers,ensure_ascii=False))
           print("VERIFIED_ALL_PRODUCT_PHOTOS",json.dumps([x["name"] for x in selected],ensure_ascii=False))
           Path("selected_photos.json").write_text(json.dumps({"anchor":anchor,"productNumbers":product_numbers,"firstName":selected[0]["name"],"lastName":selected[-1]["name"],"photos":selected},ensure_ascii=False,indent=2))
           cols=3; rows=(len(selected)+cols-1)//cols
@@ -130,7 +130,7 @@ jobs:
           name: yati-20270102-photo-review
           path: contact-sheet.jpg
           if-no-files-found: error
-      - name: Render six-photo 20-second YATI video with original instrumental music
+      - name: Render all selected product/color photos into the YATI video
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg fonts-noto-cjk
@@ -141,7 +141,7 @@ jobs:
           from pathlib import Path
           import json, math, wave, struct, subprocess, os
           items=json.loads(Path("selected_photos.json").read_text())["photos"]
-          if len(items)<6: raise SystemExit("Expected all photos from six product numbers")
+          if not items: raise SystemExit("STOP: no photos were selected for the six product numbers")
           photo_dir=Path("photos")
           font="/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
           def ft(size): return ImageFont.truetype(font,size)
@@ -233,7 +233,7 @@ jobs:
               raise SystemExit("Video validation failed: "+json.dumps(result))
           print("VIDEO_VERIFIED",name,"duration",seconds,"size",video["width"],"x",video["height"])
           PY
-      - name: Persist the verified six-photo cursor for the next run
+      - name: Persist the verified last photo after the complete video validates
         run: |
           python - <<'PY'
           import json
@@ -253,7 +253,7 @@ jobs:
           git push || echo 'WARNING: cursor push raced with another commit; video artifact will still be uploaded'
       - uses: actions/upload-artifact@v4
         with:
-          name: yati-456-next-six-inspection
+          name: yati-456-six-products-all-photos
           path: |
             photos/
             selected_photos.json
