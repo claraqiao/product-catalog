@@ -124,16 +124,6 @@ jobs:
           sheet=Image.new("RGB",(cols*320,rows*440),(235,235,235))
           for i,t in enumerate(tiles): sheet.paste(t,((i%cols)*320,(i//cols)*440))
           sheet.save("contact-sheet.jpg",quality=92)
-          print("VERIFIED_NEXT_SIX",json.dumps([x["name"] for x in selected],ensure_ascii=False))
-          Path("selected_photos.json").write_text(json.dumps({"anchor":anchor,"firstName":selected[0]["name"],"lastName":selected[-1]["name"],"photos":selected},ensure_ascii=False,indent=2))
-          tiles=[]
-          for item in selected:
-              im=Image.open(out/item["local"]).convert("RGB"); im.thumbnail((300,390))
-              tile=Image.new("RGB",(320,440),"white"); tile.paste(im,((320-im.width)//2,8))
-              ImageDraw.Draw(tile).text((10,412),item["name"],fill="black"); tiles.append(tile)
-          sheet=Image.new("RGB",(960,880),(235,235,235))
-          for i,t in enumerate(tiles): sheet.paste(t,((i%3)*320,(i//3)*440))
-          sheet.save("contact-sheet.jpg",quality=92)
       - name: Upload verified Drive 456 contact sheet for caption review
         uses: actions/upload-artifact@v4
         with:
