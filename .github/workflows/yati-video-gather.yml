@@ -45,6 +45,8 @@ jobs:
           print("DRIVE_EMBEDDED_STATUS",embedded.status_code,"LENGTH",len(embedded.text),"URL",embedded.url)
           print("DRIVE_EMBEDDED_SAMPLE",embedded.text[:1800].replace("\\n"," "))
           print("DRIVE_EMBEDDED_DIAGNOSTIC_LENGTH",len(embedded.text))
+          print("DRIVE_EMBEDDED_ENTRY_COUNT",embedded.text.count("class=\"flip-entry\""))
+          print("DRIVE_EMBEDDED_END",embedded.text[-5000:].replace("\\n"," "))
           print("DRIVE_PAGE_LENGTH",len(page))
           for marker in ["nextPageToken","next_page_token","pageToken","page_token","continuation","drive/v3/files","drive/v2internal","folderId"]:
               positions=[m.start() for m in re.finditer(marker,page,re.I)]
