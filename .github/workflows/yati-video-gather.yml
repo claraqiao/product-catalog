@@ -47,14 +47,14 @@ jobs:
           patterns = [
               (r'data-id="([^"]+)"[^>]*data-tooltip="([^"]+?) Image"', False),
               (r'data-tooltip="([^"]+?) Image"[^>]*data-id="([^"]+)"', True),
-              (r'data-id="([^"]+)"[^>]*data-tooltip="([^"]+\\.(?:jpe?g|png|webp|heic))"', False),
-              (r'data-tooltip="([^"]+\\.(?:jpe?g|png|webp|heic))"[^>]*data-id="([^"]+)"', True),
+              (r'data-id="([^"]+)"[^>]*data-tooltip="([^"]+\.(?:jpe?g|png|webp|heic))"', False),
+              (r'data-tooltip="([^"]+\.(?:jpe?g|png|webp|heic))"[^>]*data-id="([^"]+)"', True),
           ]
           for pattern, reverse in patterns:
               for m in re.finditer(pattern, page, re.I):
                   name, fid = (m.group(1), m.group(2)) if reverse else (m.group(2), m.group(1))
                   name = html.unescape(name).strip()
-                  if re.search(r'\\.(jpe?g|png|webp|heic)$', name, re.I):
+                  if re.search(r'\.(jpe?g|png|webp|heic)$', name, re.I):
                       pairs[fid] = {'id':fid,'name':name}
           if not pairs:
               raise SystemExit('STOP: Drive 456 page did not expose photo IDs and filenames; response length='+str(len(page)))
