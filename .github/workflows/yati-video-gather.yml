@@ -40,6 +40,10 @@ jobs:
           r = requests.get("https://drive.google.com/drive/folders/1tqHYmbzvfsK1C1kl-7BYLPJIRVwzPaHK", timeout=60)
           r.raise_for_status()
           page = r.text
+          print("DRIVE_PAGE_LENGTH",len(page))
+          for marker in ["nextPageToken","next_page_token","pageToken","page_token","continuation","drive/v3/files","drive/v2internal","folderId"]:
+              positions=[m.start() for m in re.finditer(marker,page,re.I)]
+              print("DRIVE_PAGE_MARKER",marker,len(positions),[page[max(0,p-180):p+420].replace("\\n"," ") for p in positions[:3]])
           from functools import cmp_to_key
           pairs = {}
           # Drive may reorder HTML attributes; accept both orders and optional tooltip suffixes.
