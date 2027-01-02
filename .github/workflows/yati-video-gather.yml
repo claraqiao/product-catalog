@@ -74,9 +74,27 @@ jobs:
           start=names.index(anchor) if start_at else names.index(anchor)+1
           out=Path("photos"); out.mkdir(exist_ok=True)
           session=requests.Session()
+          # Select the next SIX distinct product numbers, retaining every color variant.
+          # Names such as 2596-1.JPG and 2596-2.JPG share product number 2596.
+          def product_number(name):
+              m=re.match(r"^(\\d+)(?:-\\d+)?\\.(?:jpe?g|png|webp|heic)$",name,re.I)
+              return int(m.group(1)) if m else None
+          anchor_number=product_number(anchor)
+          if anchor_number is None:
+              raise SystemExit("STOP: cursor anchor has no valid product number: "+anchor)
+          product_numbers=[]
+          for item in ordered:
+              number=product_number(item["name"])
+              if number is not None and number>anchor_number and number not in product_numbers:
+                  product_numbers.append(number)
+          product_numbers=product_numbers[:6]
+          if len(product_numbers)!=6:
+              raise SystemExit("STOP: fewer than six next product numbers after "+anchor)
+          chosen=[item for item in ordered if product_number(item["name"]) in product_numbers]
+          out=Path("photos"); out.mkdir(exist_ok=True)
+          session=requests.Session()
           selected=[]
-          for item in ordered[start:]:
-              if len(selected)==6: break
+          for item in chosen:
               fid=item["id"]
               url="https://drive.google.com/uc?export=download&id="+fid
               try:
@@ -89,12 +107,23 @@ jobs:
                   safe=re.sub(r"[^A-Za-z0-9._-]+","_",item["name"])
                   item["local"]=f"{len(selected)+1:02d}_{safe}"
                   (out/item["local"]).write_bytes(image.content)
+                  item["productNumber"]=product_number(item["name"])
                   selected.append(item)
                   print("PHOTO_OK",len(selected),item["name"],fid)
               except Exception as e:
-                  print("SKIP_NON_IMAGE_OR_UNREADABLE",item["name"],str(e)[:160])
-          if len(selected)!=6:
-              raise SystemExit("STOP: fewer than six readable image files after "+anchor)
+                  raise SystemExit("STOP: could not read required color/product photo "+item["name"]+": "+str(e)[:160])
+          print("VERIFIED_SIX_PRODUCT_NUMBERS",json.dumps(product_numbers,ensure_ascii=False))
+          print("VERIFIED_ALL_PRODUCT_PHOTOS",json.dumps([x["name"] for x in selected],ensure_ascii=False))
+          Path("selected_photos.json").write_text(json.dumps({"anchor":anchor,"productNumbers":product_numbers,"firstName":selected[0]["name"],"lastName":selected[-1]["name"],"photos":selected},ensure_ascii=False,indent=2))
+          cols=3; rows=(len(selected)+cols-1)//cols
+          tiles=[]
+          for item in selected:
+              im=Image.open(out/item["local"]).convert("RGB"); im.thumbnail((300,390))
+              tile=Image.new("RGB",(320,440),"white"); tile.paste(im,((320-im.width)//2,8))
+              ImageDraw.Draw(tile).text((10,412),item["name"],fill="black"); tiles.append(tile)
+          sheet=Image.new("RGB",(cols*320,rows*440),(235,235,235))
+          for i,t in enumerate(tiles): sheet.paste(t,((i%cols)*320,(i//cols)*440))
+          sheet.save("contact-sheet.jpg",quality=92)
           print("VERIFIED_NEXT_SIX",json.dumps([x["name"] for x in selected],ensure_ascii=False))
           Path("selected_photos.json").write_text(json.dumps({"anchor":anchor,"firstName":selected[0]["name"],"lastName":selected[-1]["name"],"photos":selected},ensure_ascii=False,indent=2))
           tiles=[]
@@ -108,7 +137,7 @@ jobs:
       - name: Upload verified Drive 456 contact sheet for caption review
         uses: actions/upload-artifact@v4
         with:
-          name: yati-20270101-photo-review
+          name: yati-20270102-photo-review
           path: contact-sheet.jpg
           if-no-files-found: error
       - name: Render six-photo 20-second YATI video with original instrumental music
@@ -122,7 +151,7 @@ jobs:
           from pathlib import Path
           import json, math, wave, struct, subprocess, os
           items=json.loads(Path("selected_photos.json").read_text())["photos"]
-          if len(items)!=6: raise SystemExit("Expected exactly six verified photos")
+          if len(items)<6: raise SystemExit("Expected all photos from six product numbers")
           photo_dir=Path("photos")
           font="/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
           def ft(size): return ImageFont.truetype(font,size)
@@ -136,12 +165,12 @@ jobs:
               if not isinstance(caption,str) or not caption.strip():
                   raise SystemExit("STOP: missing caption for selected photo "+item["name"])
               captions.append(caption.strip())
-          if len(captions)!=6 or len(set(x["name"] for x in items))!=6:
-              raise SystemExit("STOP: captions/photos do not form six unique pairs")
+          if len(captions)!=len(items) or len(set(x["name"] for x in items))!=len(items):
+              raise SystemExit("STOP: captions/photos do not form unique pairs")
           backgrounds=["#FFF0E7","#FBE8EF","#F8F0D5","#EAF1E7","#F0EAF8","#E8F1F6"]
           Path("slides").mkdir(exist_ok=True)
           for i,item in enumerate(items):
-              canvas=Image.new("RGB",(720,1280),backgrounds[i])
+              canvas=Image.new("RGB",(720,1280),backgrounds[i%len(backgrounds)])
               draw=ImageDraw.Draw(canvas)
               draw.ellipse((560,-90,820,170),fill="#FFFFFF")
               draw.ellipse((-110,1030,130,1270),fill="#FFFFFF")
@@ -158,7 +187,7 @@ jobs:
               draw.text((50,1142),item["name"],font=ft(18),fill="#80636A")
               draw.rounded_rectangle((48,1190,240,1245),radius=25,fill="#6D3548")
               draw.text((75,1200),"一件免運",font=ft(22),fill="#FFFFFF")
-              draw.text((620,1204),f"{i+1:02d} / 06",font=ft(18),fill="#80636A",anchor="ra")
+              draw.text((620,1204),f"{i+1:02d} / {len(items):02d}",font=ft(18),fill="#80636A",anchor="ra")
               canvas.save(f"slides/slide_{i+1:02d}.png")
           # Retrieve the exact approved track from Incompetech's official machine-readable catalog.
           import requests
@@ -191,14 +220,16 @@ jobs:
               raise SystemExit("STOP: selected Incompetech audio failed MP3 validation")
           Path("music-attribution.txt").write_text(str(credit)+"\\nSource: "+music_url+"\\nLicense: "+license_url,encoding="utf-8")
           print("SELECTED_MUSIC_VERIFIED",track.get("title"),"— Kevin MacLeod —",license_url,music_url,len(audio.content))
+          n=len(items)
+          duration=20.0/n
           args=["ffmpeg","-y"]
-          for n in range(1,7):
-              args += ["-loop","1","-framerate","30","-t","3.5","-i",f"slides/slide_{n:02d}.png"]
+          for i in range(1,n+1):
+              args += ["-loop","1","-framerate","30","-t",str(duration+0.2),"-i",f"slides/slide_{i:02d}.png"]
           args += ["-i","music.mp3"]
-          graph="[0:v][1:v]xfade=transition=fade:duration=0.2:offset=3.3[v1];"
-          for n in range(2,6):
-              graph += f"[v{n-1}][{n}:v]xfade=transition=fade:duration=0.2:offset={3.3*n}[v{n}];"
-          graph += "[v5]format=yuv420p[vout];[6:a]afade=t=in:st=0:d=1,afade=t=out:st=18.6:d=1.4[aout]"
+          graph=f"[0:v][1:v]xfade=transition=fade:duration=0.2:offset={duration-0.2:.4f}[v1];"
+          for i in range(2,n):
+              graph += f"[v{i-1}][{i}:v]xfade=transition=fade:duration=0.2:offset={duration*i-0.2:.4f}[v{i}];"
+          graph += f"[v{n-1}]format=yuv420p[vout];[{n}:a]afade=t=in:st=0:d=1,afade=t=out:st=18.6:d=1.4[aout]"
           from datetime import datetime
           from zoneinfo import ZoneInfo
           name="YATI_"+datetime.now(ZoneInfo("Asia/Taipei")).strftime("%Y%m%d")+".mp4"
