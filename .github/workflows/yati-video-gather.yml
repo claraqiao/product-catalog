@@ -40,6 +40,11 @@ jobs:
           r = requests.get("https://drive.google.com/drive/folders/1tqHYmbzvfsK1C1kl-7BYLPJIRVwzPaHK", timeout=60)
           r.raise_for_status()
           page = r.text
+          embedded_url = "https://drive.google.com/embeddedfolderview?id=1tqHYmbzvfsK1C1kl-7BYLPJIRVwzPaHK#list"
+          embedded = requests.get(embedded_url, timeout=60)
+          print("DRIVE_EMBEDDED_STATUS",embedded.status_code,"LENGTH",len(embedded.text),"URL",embedded.url)
+          print("DRIVE_EMBEDDED_SAMPLE",embedded.text[:1800].replace("\\n"," "))
+          print("DRIVE_EMBEDDED_FILE_LINKS",re.findall(r'href=["\\']https?://drive\\.google\\.com/file/d/([^/"\\']+)[^"\\']*["\\'][^>]*>([^<]+)',embedded.text,re.I)[:12])
           print("DRIVE_PAGE_LENGTH",len(page))
           for marker in ["nextPageToken","next_page_token","pageToken","page_token","continuation","drive/v3/files","drive/v2internal","folderId"]:
               positions=[m.start() for m in re.finditer(marker,page,re.I)]
