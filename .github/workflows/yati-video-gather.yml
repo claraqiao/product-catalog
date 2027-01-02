@@ -156,27 +156,39 @@ jobs:
               captions.append(caption.strip())
           if len(captions)!=len(items) or len(set(x["name"] for x in items))!=len(items):
               raise SystemExit("STOP: captions/photos do not form unique pairs")
-          backgrounds=["#FFF0E7","#FBE8EF","#F8F0D5","#EAF1E7","#F0EAF8","#E8F1F6"]
+          # Saturated but comfortable rotating colors; never beige, cream, or full-frame white.
+          backgrounds=["#8065A8","#C87555","#C4A33E","#B96883","#547FA0","#64866F"]
           Path("slides").mkdir(exist_ok=True)
           for i,item in enumerate(items):
               canvas=Image.new("RGB",(720,1280),backgrounds[i%len(backgrounds)])
               draw=ImageDraw.Draw(canvas)
-              draw.ellipse((560,-90,820,170),fill="#FFFFFF")
-              draw.ellipse((-110,1030,130,1270),fill="#FFFFFF")
-              draw.text((48,42),"亞緹服飾",font=ft(42),fill="#542E3A")
-              draw.text((50,100),"YATI  ·  DAILY STYLE",font=ft(17),fill="#80636A")
-              draw.rounded_rectangle((48,150,672,1050),radius=30,fill="#FFFFFF")
+              # Keep the right-side platform controls and lower UI zone free of important content.
+              draw.text((28,28),"亞緹服飾",font=ft(38),fill="#FFFFFF",stroke_width=1,stroke_fill="#49364F")
+              draw.text((30,78),"YATI  ·  DAILY STYLE",font=ft(16),fill="#FFFFFF")
               photo=Image.open(photo_dir/item["local"]).convert("RGB")
-              photo.thumbnail((570,820),Image.Resampling.LANCZOS)
-              x=(720-photo.width)//2
-              y=170+(850-photo.height)//2
+              # Large product-first display; contain preserves the complete garment and its details.
+              photo.thumbnail((520,790),Image.Resampling.LANCZOS)
+              x=20+(520-photo.width)//2
+              y=125+(790-photo.height)//2
               canvas.paste(photo,(x,y))
               draw=ImageDraw.Draw(canvas)
-              draw.text((48,1080),captions[i],font=ft(27),fill="#382B2E")
-              draw.text((50,1142),item["name"],font=ft(18),fill="#80636A")
-              draw.rounded_rectangle((48,1190,240,1245),radius=25,fill="#6D3548")
-              draw.text((75,1200),"一件免運",font=ft(22),fill="#FFFFFF")
-              draw.text((620,1204),f"{i+1:02d} / {len(items):02d}",font=ft(18),fill="#80636A",anchor="ra")
+              # Compact translucent caption strip, left aligned and outside platform UI zones.
+              draw.rounded_rectangle((24,930,548,1030),radius=20,fill="#241D2BCC")
+              caption=captions[i]
+              words=[]
+              line=""
+              for ch in caption:
+                  test=line+ch
+                  if draw.textbbox((0,0),test,font=ft(25))[2] > 480 and line:
+                      words.append(line); line=ch
+                  else:
+                      line=test
+              if line: words.append(line)
+              if len(words)>2: words=words[:2]
+              for j,part in enumerate(words):
+                  draw.text((42,944+j*36),part,font=ft(25),fill="#FFFFFF",stroke_width=1,stroke_fill="#241D2B")
+              draw.rounded_rectangle((28,1045,190,1095),radius=22,fill="#3B263F")
+              draw.text((48,1053),"一件免運",font=ft(21),fill="#FFFFFF")
               canvas.save(f"slides/slide_{i+1:02d}.png")
           # Retrieve the exact approved track from Incompetech's official machine-readable catalog.
           import requests
@@ -210,25 +222,25 @@ jobs:
           Path("music-attribution.txt").write_text(str(credit)+"\\nSource: "+music_url+"\\nLicense: "+license_url,encoding="utf-8")
           print("SELECTED_MUSIC_VERIFIED",track.get("title"),"— Kevin MacLeod —",license_url,music_url,len(audio.content))
           n=len(items)
-          duration=20.0/n
+          duration=30.0/n
           args=["ffmpeg","-y"]
           for i in range(1,n+1):
-              args += ["-loop","1","-framerate","30","-t",str(duration+0.2),"-i",f"slides/slide_{i:02d}.png"]
+              args += ["-loop","1","-framerate","30","-t",str(duration+0.6),"-i",f"slides/slide_{i:02d}.png"]
           args += ["-i","music.mp3"]
-          graph=f"[0:v][1:v]xfade=transition=fade:duration=0.2:offset={duration-0.2:.4f}[v1];"
+          graph=f"[0:v][1:v]xfade=transition=fade:duration=0.55:offset={duration-0.55:.4f}[v1];"
           for i in range(2,n):
-              graph += f"[v{i-1}][{i}:v]xfade=transition=fade:duration=0.2:offset={duration*i-0.2:.4f}[v{i}];"
-          graph += f"[v{n-1}]format=yuv420p[vout];[{n}:a]afade=t=in:st=0:d=1,afade=t=out:st=18.6:d=1.4[aout]"
+              graph += f"[v{i-1}][{i}:v]xfade=transition=fade:duration=0.55:offset={duration*i-0.55:.4f}[v{i}];"
+          graph += f"[v{n-1}]format=yuv420p[vout];[{n}:a]afade=t=in:st=0:d=1,afade=t=out:st=28.6:d=1.4[aout]"
           from datetime import datetime
           from zoneinfo import ZoneInfo
           name="YATI_"+datetime.now(ZoneInfo("Asia/Taipei")).strftime("%Y%m%d")+".mp4"
-          args += ["-filter_complex",graph,"-map","[vout]","-map","[aout]","-t","20","-r","30","-c:v","libx264","-preset","medium","-crf","22","-pix_fmt","yuv420p","-c:a","aac","-b:a","128k","-movflags","+faststart",name]
+          args += ["-filter_complex",graph,"-map","[vout]","-map","[aout]","-t","30","-r","30","-c:v","libx264","-preset","medium","-crf","22","-pix_fmt","yuv420p","-c:a","aac","-b:a","128k","-movflags","+faststart",name]
           subprocess.run(args,check=True)
           probe=subprocess.check_output(["ffprobe","-v","error","-show_entries","format=duration:stream=codec_type,width,height","-of","json",name],text=True)
           result=json.loads(probe)
           seconds=float(result["format"]["duration"])
           video=next(s for s in result["streams"] if s.get("codec_type")=="video")
-          if abs(seconds-20)>0.15 or video.get("width")!=720 or video.get("height")!=1280:
+          if abs(seconds-30)>0.15 or video.get("width")!=720 or video.get("height")!=1280:
               raise SystemExit("Video validation failed: "+json.dumps(result))
           print("VIDEO_VERIFIED",name,"duration",seconds,"size",video["width"],"x",video["height"])
           PY
