@@ -87,6 +87,11 @@ jobs:
               if number is not None and number>anchor_number and number not in product_numbers:
                   product_numbers.append(number)
           product_numbers=product_numbers[:6]
+          print("DRIVE_456_INVENTORY_COUNT",len(ordered))
+          print("DRIVE_456_ANCHOR_INDEX",names.index(anchor) if anchor in names else "NOT_FOUND")
+          print("DRIVE_456_LAST_80_NAMES",json.dumps(names[-80:],ensure_ascii=False))
+          print("DRIVE_456_NAMES_AFTER_ANCHOR",json.dumps(names[names.index(anchor)+1:] if anchor in names else [],ensure_ascii=False))
+          print("DRIVE_456_PRODUCT_NUMBERS_AFTER_ANCHOR",json.dumps([n for n in sorted(set(product_number(x) for x in names if product_number(x) is not None)) if n>anchor_number],ensure_ascii=False))
           if len(product_numbers)!=6:
               raise SystemExit("STOP: fewer than six next product numbers after "+anchor)
           chosen=[item for item in ordered if product_number(item["name"]) in product_numbers]
